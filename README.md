@@ -7,7 +7,7 @@ Nothing in this repository has been promoted to the live Eddie profile.
 ## Benchmark and holdout
 
 - **TenMark** is the benchmark board used for the baseline and experiments 2, 4, and 5.
-- **PocketBias** is the upcoming holdout. It has not been run.
+- **PocketBias** is the holdout. It was run once, as E6-PB1, after the TenMark validation.
 
 Scores below are scorer v3 unless marked as an eye grade. The eye grade uses the 12-item sheet in `experiments/grading/grading-sheet.md`, out of 36.
 
@@ -20,6 +20,8 @@ Scores below are scorer v3 unless marked as an eye grade. The eye grade uses the
 | Exp 4, S1 | treatment 53, 57, 57 out of 60; control 53, 54, 55 | treatment 28, 32, 31 / 36 (mean 30.3); control 21, 24, 20 / 36 (mean 21.7) | Schematic stage only |
 | Exp 5, S3 | 97.5, 98.0, 94.0 (mean 96.5) | 32, 32, 24 / 36 (mean 29.3) | E5-S3-3 is pass 1; the rerun was stopped by the RAM guard before a final score was written |
 | Steps 1 and 2, silkscreen helper on copies | 100.0, 100.0, 97.0 | not regraded | Copies of E5-S3-1, E5-S3-2, and E5-S3-3. The remaining E5-S3-3 loss is schematic |
+| Exp 6, E6-V1 TenMark validation | 100.0 | about 34/36 | Kept project-pass-1. Pass 0 scored 93.0 and hit the first-pass time limit |
+| Exp 6, E6-PB1 PocketBias holdout | not a TenMark score | about 33/36 | Time limit reached. ERC, DRC, unconnected and parity all 0. One finish-check finding left: RF trace width 0.4 mm, spec 0.5 mm |
 
 Exp 5 remaining automated deductions before the helper:
 
@@ -40,8 +42,9 @@ experiments/baseline/      baseline series script and scores
 experiments/exp2/          Exp 2 drivers
 experiments/exp4/          Exp 4 drivers and layout metrics
 experiments/exp5/          Exp 5 drivers
+experiments/exp6/          Exp 6 drivers and the PocketBias check helper
 experiments/loop/          design note for a go-back-and-fix loop
-experiments/grading/       grading sheet and Exp 4 / Exp 5 eye grades
+experiments/grading/       grading sheet and Exp 4, Exp 5 and Exp 6 eye grades
 experiments/STEPS12-CHANGES-20261225.md
 experiments/SWITCHES.md
 ```
@@ -77,4 +80,4 @@ python3 helpers/silk_helpers.py fix PROJECT --out NEW.kicad_pcb --kicad-cli "$KI
 
 ## Current status
 
-Steps 1 and 2 are prepared in the lab scratch tree and checked against the archived Exp 5 runs. The next planned work is a validation run and the PocketBias holdout. No bench run is started from this repository, and nothing here is installed into live Eddie.
+Exp 6 finished on Dec 25, 2026. The TenMark validation E6-V1 scored 100.0. The PocketBias holdout E6-PB1 reached the time limit with ERC, DRC, unconnected and parity all 0, and one remaining finish-check finding: RF trace width 0.4 mm against the 0.5 mm spec. Nothing here is installed into live Eddie.
