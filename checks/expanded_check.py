@@ -439,6 +439,9 @@ def main():
     for f in cs.silkscreen_checks(project, a.kicad_cli, board_edges):
         if f not in findings:
             findings.append(f)
+    for f in cs.symbol_findings(project) + cs.route_findings(project, board_edges):
+        if f not in findings:
+            findings.append(f)
     result = {"spec": spec, "findings": findings}
     out = json.dumps(result, indent=1)
     if a.json:

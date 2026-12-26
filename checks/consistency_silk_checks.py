@@ -312,3 +312,285 @@ def silkscreen_checks(project, cli, board_edges):
     if not cu_rev:
         findings.append("no Rev text on a copper layer")
     return findings
+
+
+# --- Exp 7: standard symbols, visible pins, real values, 90-degree corners, perimeter loops ---
+
+SYMBOL_ROOTS = [
+    "/opt/data/tools/kicad-11.0.0-rc1/squashfs-root/share/kicad/symbols",
+    os.path.expanduser("~/.hermes/tools/kicad-11.0.0-rc1/squashfs-root/share/kicad/symbols"),
+]
+
+GENERIC_VALUE = re.compile(
+    r"^(3\.3\s*v regulator|sma rf input|sma rf output|sma jack|dpdt slide|"
+    r"usb-c power-only receptacle|usb-c power-only 6-pin|test point|"
+    r".*mounting hole)$",
+    re.I,
+)
+
+
+def standard_libs():
+    for root in SYMBOL_ROOTS:
+        if os.path.isdir(root):
+            return {n[:-len(".kicad_symdir")] for n in os.listdir(root) if n.endswith(".kicad_symdir")}
+    return set()
+
+
+def _symbol_blocks(text):
+    """Top-level lib symbol blocks inside lib_symbols, keyed by lib id."""
+    start = text.find("(lib_symbols")
+    if start < 0:
+        return {}
+    blocks = {}
+    i = start
+    while True:
+        i = text.find('(symbol "', i + 1)
+        if i < 0:
+            break
+        m = re.match(r'\(symbol "([^"]+)"', text[i:])
+        name = m.group(1)
+        if re.search(r"_\d+_\d+$", name):
+            continue
+        depth = 0
+        for j in range(i, len(text)):
+            if text[j] == "(":
+                depth += 1
+            elif text[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    blocks[name] = text[i:j + 1]
+                    break
+    return blocks
+
+
+def _form(block, which):
+    i = block.find("(" + which)
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(block)):
+        if block[j] == "(":
+            depth += 1
+        elif block[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return block[i:j + 1]
+    return block[i:]
+
+
+def _hidden(block, which):
+    form = _form(block, which)
+    return "(hide yes)" in form
+
+
+def _pin_count(block):
+    return len(re.findall(r"\(pin\s", block))
+
+
+
+def _standard_symbol_block(lib_id):
+    """Library definition of a standard symbol, with (extends ...) flattened."""
+    if ":" not in lib_id:
+        return ""
+    lib, name = lib_id.split(":", 1)
+    root = None
+    for r in SYMBOL_ROOTS:
+        if os.path.isdir(r):
+            root = r
+            break
+    if not root:
+        return ""
+    def load(n):
+        path = os.path.join(root, lib + ".kicad_symdir", n + ".kicad_sym")
+        if not os.path.isfile(path):
+            return ""
+        return open(path, encoding="utf-8").read()
+    text = load(name)
+    if not text:
+        return ""
+    seen = set()
+    while True:
+        m = re.search(r'\(extends "([^"]+)"\)', text)
+        if not m or m.group(1) in seen:
+            break
+        seen.add(m.group(1))
+        parent = load(m.group(1))
+        if not parent:
+            break
+        text = text + chr(10) + parent
+    return text
+
+
+def symbol_findings(project):
+    findings = []
+    libs = standard_libs()
+    for sch in sorted(glob.glob(os.path.join(project, "*.kicad_sch"))):
+        text = open(sch, encoding="utf-8").read()
+        blocks = _symbol_blocks(text)
+        seen_custom = set()
+        for m in re.finditer(r'\(symbol\s+\(lib_id "([^"]+)"\)', text):
+            lib_id = m.group(1)
+            chunk = text[m.start():m.start() + 2200]
+            refm = re.search(r'\(property "Reference" "([^"]+)"', chunk)
+            valm = re.search(r'\(property "Value" "([^"]+)"', chunk)
+            ref = refm.group(1) if refm else "?"
+            val = valm.group(1).strip() if valm else ""
+            lib = lib_id.split(":", 1)[0] if ":" in lib_id else ""
+            if libs and lib not in libs and lib_id not in seen_custom:
+                seen_custom.add(lib_id)
+                findings.append(
+                    "schematic %s: symbol %s is from local library %s, not a standard KiCad library; use the matching standard symbol when one exists"
+                    % (os.path.basename(sch), lib_id, lib or "(none)")
+                )
+            block = blocks.get(lib_id, "")
+            pins = _pin_count(block)
+            prefix = re.match(r"[A-Za-z]+", ref)
+            pref = prefix.group(0) if prefix else ""
+            multi = pins >= 2 and pref in ("U", "J", "SW") and not ref.startswith("TP")
+            if multi and block:
+                hidden = []
+                lib_block = _standard_symbol_block(lib_id) if lib in libs else ""
+                if _hidden(block, "pin_numbers") and not (lib_block and _hidden(lib_block, "pin_numbers")):
+                    hidden.append("pin numbers")
+                if _hidden(block, "pin_names") and not (lib_block and _hidden(lib_block, "pin_names")):
+                    hidden.append("pin names")
+                if hidden:
+                    findings.append(
+                        "schematic %s: %s (%s) hides %s; show pin numbers and pin names"
+                        % (os.path.basename(sch), ref, lib_id, " and ".join(hidden))
+                    )
+            if pref in ("U", "J", "SW", "TP") and GENERIC_VALUE.match(val):
+                findings.append(
+                    "schematic %s: %s value '%s' is a generic description, not a part number"
+                    % (os.path.basename(sch), ref, val)
+                )
+    return findings
+
+
+def _fp_pos(fp):
+    at = fc.kid(fp, "at")
+    if at is not None:
+        n = fc.nums(at)
+        return n[0], n[1], (n[2] if len(n) > 2 else 0)
+    tr = fc.kid(fp, "transform")
+    tl = fc.kid(tr, "translate") if tr is not None else None
+    if tl is None:
+        return None
+    x, y = fc.nums(tl)[:2]
+    ro = fc.kid(tr, "rotate")
+    ang = fc.nums(ro)[0] if ro is not None and fc.nums(ro) else 0
+    return x, y, ang
+
+
+def _rotxy(x, y, deg):
+    a = math.radians(deg)
+    return x * math.cos(a) + y * math.sin(a), -x * math.sin(a) + y * math.cos(a)
+
+
+def _pads_by_net(tree):
+    out = {}
+    for fp in fc.kids(tree, "footprint"):
+        pos = _fp_pos(fp)
+        if not pos:
+            continue
+        fx, fy, ang = pos
+        for pd in fc.kids(fp, "pad"):
+            net = fc.val(pd, "net")
+            at = fc.kid(pd, "at")
+            if net is None or at is None:
+                continue
+            px, py = fc.nums(at)[:2]
+            rx, ry = _rotxy(px, py, ang)
+            out.setdefault(str(net), []).append((fx + rx, fy + ry))
+    return out
+
+
+def _mst(pts):
+    if len(pts) < 2:
+        return 0.0
+    used = {0}
+    total = 0.0
+    while len(used) < len(pts):
+        best = None
+        for i in used:
+            for j in range(len(pts)):
+                if j in used:
+                    continue
+                d = math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1])
+                if best is None or d < best[0]:
+                    best = (d, j)
+        total += best[0]
+        used.add(best[1])
+    return total
+
+
+def route_findings(project, board_edges):
+    findings = []
+    pcbs = sorted(glob.glob(os.path.join(project, "*.kicad_pcb")))
+    if not pcbs:
+        return findings
+    tree = fc.parse_sexp(open(pcbs[0], encoding="utf-8").read())
+    segs = []
+    for s in fc.kids(tree, "segment"):
+        a = tuple(fc.nums(fc.kid(s, "start"))[:2])
+        b = tuple(fc.nums(fc.kid(s, "end"))[:2])
+        segs.append((a, b, str(fc.val(s, "net", "")), str(fc.val(s, "layer", ""))))
+
+    def key(p):
+        return (round(p[0], 3), round(p[1], 3))
+
+    ends = {}
+    for i, (a, b, net, layer) in enumerate(segs):
+        ends.setdefault((key(a), net, layer), []).append(i)
+        ends.setdefault((key(b), net, layer), []).append(i)
+    corners = []
+    for (pt, net, layer), ids in ends.items():
+        if len(ids) != 2:
+            continue
+        def direction(seg, pt):
+            a, b = seg[0], seg[1]
+            other = b if key(a) == pt else a
+            return math.degrees(math.atan2(other[1] - pt[1], other[0] - pt[0]))
+        d1 = direction(segs[ids[0]], pt)
+        d2 = direction(segs[ids[1]], pt)
+        diff = abs((d1 - d2 + 180) % 360 - 180)
+        if abs(diff - 90) < 8:
+            corners.append(net or "(no net)")
+    if corners:
+        counts = {}
+        for n in corners:
+            counts[n] = counts.get(n, 0) + 1
+        detail = ", ".join("%s x%d" % (n, c) for n, c in sorted(counts.items()))
+        findings.append(
+            "PCB %s: %d ninety-degree track corners (%s); chamfer every 90-degree corner to 45 degrees, including power and CC nets"
+            % (os.path.basename(pcbs[0]), len(corners), detail)
+        )
+
+    bb = board_edges(tree)
+    if bb:
+        x0, y0, x1, y1 = bb
+        pads = _pads_by_net(tree)
+        length = {}
+        edge = {}
+        for a, b, net, layer in segs:
+            L = math.hypot(b[0] - a[0], b[1] - a[1])
+            length[net] = length.get(net, 0) + L
+            def near(pt):
+                return min(pt[0] - x0, x1 - pt[0], pt[1] - y0, y1 - pt[1]) < 2.5
+            if near(a) and near(b):
+                edge[net] = edge.get(net, 0) + L
+        for net, L in length.items():
+            pts = pads.get(net, [])
+            if len(pts) < 2 or L <= 0:
+                continue
+            span = _mst(pts)
+            if span < 0.5:
+                continue
+            ratio = L / span
+            frac = edge.get(net, 0) / L
+            if ratio >= 2.5 and frac >= 0.40:
+                findings.append(
+                    "PCB %s: net %s is a perimeter detour: routed length %.1f mm is %.2f times the pad span %.1f mm, and %.0f%% of it runs along the board edge; keep the fastroute route and do not replace it with a perimeter loop"
+                    % (os.path.basename(pcbs[0]), net, L, ratio, span, 100 * frac)
+                )
+    return findings

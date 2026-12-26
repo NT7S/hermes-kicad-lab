@@ -146,7 +146,20 @@ In general, groups of decoupling capacitors do not need a ground symbol per capa
 
 You can't start looking for parts during the schematic wire-up process. If a part was not already given to you and you were not asked to find it, don't look for it.
 
-If you need something like a voltage regulator, an oscillator, or small stuff like that, feel free to create a generic/abstact symbol for one and place it in the self-contained library in this directory (if it exists; otherwise, create one). Then use it. For more complex stuff, you might need to just leave a comprehensive but short note that a whole complex component is missing, continue with the schematic, and mention it briefly at the end as an important item.
+ALWAYS use a real symbol from KiCad 11's standard library whenever a matching symbol exists. The standard libraries are in `/opt/data/tools/kicad-11.0.0-rc1/squashfs-root/share/kicad/symbols/*.kicad_symdir/*.kicad_sym`. Examples: `Connector:USB_C_Receptacle_PowerOnly_6P`, `Connector:Conn_Coaxial`, `Regulator_Linear:MCP1700x-330xxTT`, `74xGxx:74LVC1G04`, `Switch:SW_DPDT_x2`, `Device:*`, `power:*`, and `Mechanical:MountingHole`. Do not redraw these under a project library such as `TenMark:*` or `PocketBias:*`.
+
+Only create a custom symbol as a last resort, when no standard symbol exists (for example an oscillator or IC that is not in the library). When you do, match the datasheet pinout, keep BOTH pin numbers and pin names visible (`pin_numbers` and `pin_names` must not be hidden), and put the real manufacturer part number in `Value`. Do not use a generic description such as "3.3V regulator", "SMA RF input", "DPDT slide", "USB-C power-only receptacle", or "test point" as the `Value` of an IC, connector, switch, or test point.
+
+Use `symbol_helpers.py` to find and copy a standard symbol into the schematic `(lib_symbols ...)` block. It is in the project `helpers/` folder and in `skills/kicad/helpers`.
+
+```
+python3 helpers/symbol_helpers.py search MCP1700
+python3 helpers/symbol_helpers.py extract Regulator_Linear:MCP1700x-330xxTT --show-pins
+```
+
+`search TEXT` lists matching `Lib:Name` symbols. `extract Lib:Name` prints that symbol in `(lib_symbols ...)` form, named `Lib:Name`, and resolves `(extends ...)` so a derived symbol includes its parent drawing. `--show-pins` removes `(hide yes)` from pin numbers and pin names. Paste the printed symbol into `(lib_symbols ...)`. Keep the standard library name in `lib_id`.
+
+If a complex part is missing from the standard library and you cannot draw a datasheet-accurate symbol, leave a short note that the part is missing, continue, and mention it at the end.
 
 Lastly the schematic should be somewhat compact, so if there is a lot of white space bring stuff closer together on the sheet so it's easier to read
 
