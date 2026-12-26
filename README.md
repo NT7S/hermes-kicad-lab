@@ -2,7 +2,7 @@
 
 Record of the KiCad harness work for Hermes on the TenMark benchmark, kept so the checks, skills, and results can be referenced and recreated.
 
-Nothing in this repository has been promoted to the live Eddie profile.
+Steps 1 and 2 have been promoted to the live eddie-ee profile. The Hermes core change in experiments/loop/hermes-change.md has not.
 
 ## Benchmark and holdout
 
@@ -80,4 +80,4 @@ python3 helpers/silk_helpers.py fix PROJECT --out NEW.kicad_pcb --kicad-cli "$KI
 
 ## Current status
 
-Exp 6 finished on Dec 25, 2026. The TenMark validation E6-V1 scored 100.0. The PocketBias holdout E6-PB1 reached the time limit with ERC, DRC, unconnected and parity all 0, and one remaining finish-check finding: RF trace width 0.4 mm against the 0.5 mm spec. Nothing here is installed into live Eddie.
+Exp 6 finished on Dec 25, 2026. The TenMark validation E6-V1 scored 100.0. The PocketBias holdout E6-PB1 reached the time limit with ERC, DRC, unconnected and parity all 0, and one remaining finish-check finding: RF trace width 0.4 mm against the 0.5 mm spec. Steps 1 and 2 were promoted to live eddie-ee on Dec 25, 2026, at about 10:30 PM PT, after a backup and an idle restart of the live Hermes container. The Hermes core change described in experiments/loop/hermes-change.md was not promoted.
