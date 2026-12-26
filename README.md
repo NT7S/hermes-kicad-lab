@@ -2,7 +2,7 @@
 
 Record of the KiCad harness work for Hermes on the TenMark benchmark, kept so the checks, skills, and results can be referenced and recreated.
 
-Steps 1 and 2 have been promoted to the live eddie-ee profile. The Hermes core change in experiments/loop/hermes-change.md has not.
+Steps 1 and 2, and then Exp 7, have been promoted to the live eddie-ee profile. The Hermes core change in experiments/loop/hermes-change.md has not.
 
 ## Benchmark and holdout
 
@@ -80,4 +80,4 @@ python3 helpers/silk_helpers.py fix PROJECT --out NEW.kicad_pcb --kicad-cli "$KI
 
 ## Current status
 
-Exp 6 finished on Dec 25, 2026. The TenMark validation E6-V1 scored 100.0. The PocketBias holdout E6-PB1 reached the time limit with ERC, DRC, unconnected and parity all 0, and one remaining finish-check finding: RF trace width 0.4 mm against the 0.5 mm spec. Steps 1 and 2 were promoted to live eddie-ee on Dec 25, 2026, at about 10:30 PM PT, after a backup and an idle restart of the live Hermes container. The Hermes core change described in experiments/loop/hermes-change.md was not promoted.
+Exp 6 finished on Dec 25, 2026. The TenMark validation E6-V1 scored 100.0. The PocketBias holdout E6-PB1 reached the time limit with ERC, DRC, unconnected and parity all 0, and one remaining finish-check finding: RF trace width 0.4 mm against the 0.5 mm spec. Steps 1 and 2 were promoted to live eddie-ee on Dec 25, 2026, at about 10:30 PM PT, after a backup and an idle restart of the live Hermes container. The Hermes core change described in experiments/loop/hermes-change.md was not promoted. Exp 7 was promoted to live eddie-ee on Dec 26, 2026, at about 6:58 AM PT, after a backup of the live kicad skills to ~/ho95-scratch/optimize/backups/live-eddie-20261226-065836/kicad. The promoted files were kicad-schematic/SKILL.md, kicad-layout/SKILL.md, helpers/consistency_silk_checks.py, helpers/expanded_check.py, and the new helpers/symbol_helpers.py, taken from Exp 7 commit cdf81c0. kicad_finish_check.py and silk_helpers.py did not change in Exp 7 and were left as they were. Inside the live Hermes container all five helper modules imported, and symbol_helpers.py search USB found the KiCad 11 symbol library at /opt/data/tools/kicad-11.0.0-rc1/squashfs-root/share/kicad/symbols, the same path the bench used. The live gateway reported no active work, and the live Hermes container was restarted once at 6:59 AM PT and came back running. The Hermes core change was not promoted.
