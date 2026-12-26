@@ -24,3 +24,7 @@ Clean references, counting only the Exp 7 findings:
 The worked examples and those two boards still have older schematic findings (overlap, spacing, label-only connections). Those are not Exp 7 findings.
 
 A hidden pin name or pin number is not flagged when the standard KiCad symbol hides it by default, as `Connector:Conn_Coaxial` hides pin names.
+
+## E7-V1 result
+
+E7-V1 finished at 11:43:18 PM PT on Dec 25, 2026 with `stop=passed` and score 99.0. See `experiments/grading/e7-grades.md`. E7-PB1 was held for memory at that time and was started again by itself.
