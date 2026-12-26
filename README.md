@@ -1,0 +1,80 @@
+# Hermes KiCad lab
+
+Record of the KiCad harness work for Hermes on the TenMark benchmark, kept so the checks, skills, and results can be referenced and recreated.
+
+Nothing in this repository has been promoted to the live Eddie profile.
+
+## Benchmark and holdout
+
+- **TenMark** is the benchmark board used for the baseline and experiments 2, 4, and 5.
+- **PocketBias** is the upcoming holdout. It has not been run.
+
+Scores below are scorer v3 unless marked as an eye grade. The eye grade uses the 12-item sheet in `experiments/grading/grading-sheet.md`, out of 36.
+
+## Score and eye-grade progression
+
+| Stage | Automated score | Eye grade | Notes |
+|---|---|---|---|
+| Baseline, S3 | 87.0, 92.0, 86.0 (mean 88.3) | not graded on the later sheet | Hermes 1.1.0 |
+| Exp 2, loop only, S3 | final 93.0, 98.0, 95.0 (mean 95.3) | not graded on the later sheet | First pass 70.5, 89.0, 86.0 |
+| Exp 4, S1 | treatment 53, 57, 57 out of 60; control 53, 54, 55 | treatment 28, 32, 31 / 36 (mean 30.3); control 21, 24, 20 / 36 (mean 21.7) | Schematic stage only |
+| Exp 5, S3 | 97.5, 98.0, 94.0 (mean 96.5) | 32, 32, 24 / 36 (mean 29.3) | E5-S3-3 is pass 1; the rerun was stopped by the RAM guard before a final score was written |
+| Steps 1 and 2, silkscreen helper on copies | 100.0, 100.0, 97.0 | not regraded | Copies of E5-S3-1, E5-S3-2, and E5-S3-3. The remaining E5-S3-3 loss is schematic |
+
+Exp 5 remaining automated deductions before the helper:
+
+- All three runs: `NT7S` silkscreen reported clipped by the board edge, and license silkscreen missing.
+- E5-S3-1: no Rev text on copper.
+- E5-S3-3 pass 1: schematic overlaps, and vertical silkscreen refs C3 and C4.
+
+The clipped `NT7S` is the drawing-sheet title-block company text, plotted left of the board. It is not a board silkscreen label. The helper clears that company field and adds `NT7S` on F.SilkS.
+
+## Layout
+
+```
+README.md
+skills/kicad-schematic/     v5 skill, placement helper, references, worked examples
+checks/                    finish check, expanded check, consistency and silkscreen checks, scorer v3
+helpers/                   silkscreen helper and the earlier KiCad helper library
+experiments/baseline/      baseline series script and scores
+experiments/exp2/          Exp 2 drivers
+experiments/exp4/          Exp 4 drivers and layout metrics
+experiments/exp5/          Exp 5 drivers
+experiments/loop/          design note for a go-back-and-fix loop
+experiments/grading/       grading sheet and Exp 4 / Exp 5 eye grades
+experiments/STEPS12-CHANGES-20261225.md
+experiments/SWITCHES.md
+```
+
+## Local paths
+
+The experiment drivers were written for the lab scratch tree `~/ho95-scratch/optimize`:
+
+| Repo path | Lab scratch path |
+|---|---|
+| `experiments/exp5/driver-exp5.sh` | `experiments/exp5/driver-exp5.sh` |
+| `checks/expanded_check.py` | `fixes/finish-check/expanded_check.py` |
+| `checks/consistency_silk_checks.py` | `fixes/finish-check/consistency_silk_checks.py` |
+| `checks/kicad_finish_check.py` | `fixes/finish-check/kicad_finish_check.py` |
+| `skills/kicad-schematic/` | `experiments/exp4-schematic/v5/draft-skills/kicad-schematic/` |
+| `skills/kicad-schematic/examples/` | `experiments/exp4-schematic/examples/` |
+| `helpers/silk_helpers.py` | `experiments/exp3/silk_helpers.py` |
+
+Drivers use `$HOME/ho95-scratch/optimize`, or `HO95_OPTIMIZE` where the script supports it. They are not rewritten to run from this repository layout.
+
+KiCad 11 is required. Set `KICAD_CLI` to the KiCad 11 `kicad-cli`. KiCad 10 cannot load these KiCad 11 schematics. `schematic_place.py` also reads `KICAD11_SYMBOLS`. The example `sym-lib-table` files use `${KICAD11_SYMBOLS}`.
+
+## Run the checks
+
+```bash
+python3 checks/expanded_check.py PROJECT --kicad-cli "$KICAD_CLI"
+python3 checks/score_tenmark.py PROJECT --stage S3 --kicad-cli "$KICAD_CLI" --out score.json
+python3 helpers/silk_helpers.py check PROJECT --kicad-cli "$KICAD_CLI"
+python3 helpers/silk_helpers.py fix PROJECT --out NEW.kicad_pcb --kicad-cli "$KICAD_CLI"
+```
+
+`silk_helpers.py fix` writes a new board and refuses to overwrite the input. Run DRC afterwards.
+
+## Current status
+
+Steps 1 and 2 are prepared in the lab scratch tree and checked against the archived Exp 5 runs. The next planned work is a validation run and the PocketBias holdout. No bench run is started from this repository, and nothing here is installed into live Eddie.

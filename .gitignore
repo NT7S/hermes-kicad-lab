@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.bak*
+*.db
+*.log
+*.png
+*.pdf
+*.svg
+*.tgz
+*.zip
+state.db
+.env
+auth.json

@@ -1,0 +1,8 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "Device") (type "KiCad") (uri "${KICAD11_SYMBOLS}/Device.kicad_symdir") (options "") (descr ""))
+	(lib (name "power") (type "KiCad") (uri "${KICAD11_SYMBOLS}/power.kicad_symdir") (options "") (descr ""))
+	(lib (name "Regulator_Linear") (type "KiCad") (uri "${KICAD11_SYMBOLS}/Regulator_Linear.kicad_symdir") (options "") (descr ""))
+	(lib (name "Oscillator") (type "KiCad") (uri "${KICAD11_SYMBOLS}/Oscillator.kicad_symdir") (options "") (descr ""))
+	(lib (name "Connector") (type "KiCad") (uri "${KICAD11_SYMBOLS}/Connector.kicad_symdir") (options "") (descr ""))
+)

@@ -1,0 +1,507 @@
+{
+ "source": "KiCad 11 XML netlist of run 3 grading copy (hand-graded circuit 25/25), exported 2026-12-24",
+ "components": {
+  "C1": {
+   "value": "1uF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C2": {
+   "value": "1uF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C3": {
+   "value": "100nF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C4": {
+   "value": "100nF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C5": {
+   "value": "100nF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C6": {
+   "value": "270pF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C7": {
+   "value": "470pF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "C8": {
+   "value": "270pF",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  "D1": {
+   "value": "green LED",
+   "footprint": "LED_SMD:LED_0805_2012Metric"
+  },
+  "H1": {
+   "value": "M2.5 mounting hole",
+   "footprint": "MountingHole:MountingHole_2.7mm_M2.5"
+  },
+  "H2": {
+   "value": "M2.5 mounting hole",
+   "footprint": "MountingHole:MountingHole_2.7mm_M2.5"
+  },
+  "H3": {
+   "value": "M2.5 mounting hole",
+   "footprint": "MountingHole:MountingHole_2.7mm_M2.5"
+  },
+  "H4": {
+   "value": "M2.5 mounting hole",
+   "footprint": "MountingHole:MountingHole_2.7mm_M2.5"
+  },
+  "J1": {
+   "value": "USB-C power-only receptacle",
+   "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal"
+  },
+  "J2": {
+   "value": "SMA jack",
+   "footprint": "Connector_Coaxial:SMA_Amphenol_132289_EdgeMount"
+  },
+  "L1": {
+   "value": "820nH",
+   "footprint": "Inductor_SMD:L_0805_2012Metric"
+  },
+  "L2": {
+   "value": "820nH",
+   "footprint": "Inductor_SMD:L_0805_2012Metric"
+  },
+  "R1": {
+   "value": "5.1kR",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "R2": {
+   "value": "5.1kR",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "R3": {
+   "value": "1kR",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "R4": {
+   "value": "33R",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "R5": {
+   "value": "100R",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "R6": {
+   "value": "68R",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "R7": {
+   "value": "100R",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  "TP1": {
+   "value": "test point",
+   "footprint": "TestPoint:TestPoint_Pad_2.0x2.0mm"
+  },
+  "TP2": {
+   "value": "test point",
+   "footprint": "TestPoint:TestPoint_Pad_2.0x2.0mm"
+  },
+  "TP3": {
+   "value": "test point",
+   "footprint": "TestPoint:TestPoint_Pad_2.0x2.0mm"
+  },
+  "U1": {
+   "value": "MCP1700-3302E/TT",
+   "footprint": "Package_TO_SOT_SMD:SOT-23"
+  },
+  "U2": {
+   "value": "ASE 10.000 MHz",
+   "footprint": "Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm"
+  },
+  "U3": {
+   "value": "SN74LVC1G04DBVR",
+   "footprint": "Package_TO_SOT_SMD:SOT-23-5"
+  }
+ },
+ "nets": [
+  {
+   "name": "+3V3",
+   "nodes": [
+    [
+     "C2",
+     "1"
+    ],
+    [
+     "C3",
+     "1"
+    ],
+    [
+     "C4",
+     "1"
+    ],
+    [
+     "R3",
+     "1"
+    ],
+    [
+     "TP1",
+     "1"
+    ],
+    [
+     "U1",
+     "2"
+    ],
+    [
+     "U2",
+     "1"
+    ],
+    [
+     "U2",
+     "4"
+    ],
+    [
+     "U3",
+     "5"
+    ]
+   ]
+  },
+  {
+   "name": "/CC1",
+   "nodes": [
+    [
+     "J1",
+     "A5"
+    ],
+    [
+     "R1",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "/CC2",
+   "nodes": [
+    [
+     "J1",
+     "B5"
+    ],
+    [
+     "R2",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "/OSC_OUT",
+   "nodes": [
+    [
+     "U2",
+     "3"
+    ],
+    [
+     "U3",
+     "2"
+    ]
+   ]
+  },
+  {
+   "name": "/RF_ATT_IN",
+   "nodes": [
+    [
+     "C5",
+     "2"
+    ],
+    [
+     "R5",
+     "1"
+    ],
+    [
+     "R6",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "/RF_FILTER_IN",
+   "nodes": [
+    [
+     "C6",
+     "1"
+    ],
+    [
+     "L1",
+     "1"
+    ],
+    [
+     "R6",
+     "2"
+    ],
+    [
+     "R7",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "/RF_IN",
+   "nodes": [
+    [
+     "R4",
+     "1"
+    ],
+    [
+     "TP3",
+     "1"
+    ],
+    [
+     "U3",
+     "4"
+    ]
+   ]
+  },
+  {
+   "name": "/RF_MID",
+   "nodes": [
+    [
+     "C7",
+     "1"
+    ],
+    [
+     "L1",
+     "2"
+    ],
+    [
+     "L2",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "/RF_OUT",
+   "nodes": [
+    [
+     "C8",
+     "1"
+    ],
+    [
+     "J2",
+     "1"
+    ],
+    [
+     "L2",
+     "2"
+    ]
+   ]
+  },
+  {
+   "name": "/RF_R4",
+   "nodes": [
+    [
+     "C5",
+     "1"
+    ],
+    [
+     "R4",
+     "2"
+    ]
+   ]
+  },
+  {
+   "name": "/VBUS",
+   "nodes": [
+    [
+     "C1",
+     "1"
+    ],
+    [
+     "J1",
+     "A9"
+    ],
+    [
+     "J1",
+     "B9"
+    ],
+    [
+     "U1",
+     "3"
+    ]
+   ]
+  },
+  {
+   "name": "GND",
+   "nodes": [
+    [
+     "C1",
+     "2"
+    ],
+    [
+     "C2",
+     "2"
+    ],
+    [
+     "C3",
+     "2"
+    ],
+    [
+     "C4",
+     "2"
+    ],
+    [
+     "C6",
+     "2"
+    ],
+    [
+     "C7",
+     "2"
+    ],
+    [
+     "C8",
+     "2"
+    ],
+    [
+     "D1",
+     "1"
+    ],
+    [
+     "J1",
+     "A12"
+    ],
+    [
+     "J1",
+     "B12"
+    ],
+    [
+     "J1",
+     "SH"
+    ],
+    [
+     "J2",
+     "2"
+    ],
+    [
+     "R1",
+     "2"
+    ],
+    [
+     "R2",
+     "2"
+    ],
+    [
+     "R5",
+     "2"
+    ],
+    [
+     "R7",
+     "2"
+    ],
+    [
+     "TP2",
+     "1"
+    ],
+    [
+     "U1",
+     "1"
+    ],
+    [
+     "U2",
+     "2"
+    ],
+    [
+     "U3",
+     "3"
+    ]
+   ]
+  },
+  {
+   "name": "Net-(D1-A)",
+   "nodes": [
+    [
+     "D1",
+     "2"
+    ],
+    [
+     "R3",
+     "2"
+    ]
+   ]
+  },
+  {
+   "name": "unconnected-(U3-NC-Pad1)",
+   "nodes": [
+    [
+     "U3",
+     "1"
+    ]
+   ]
+  }
+ ],
+ "value_rules": {
+  "C1": "1u",
+  "C2": "1u",
+  "C3": "100n",
+  "C4": "100n",
+  "C5": "100n",
+  "C6": "270p",
+  "C7": "470p",
+  "C8": "270p",
+  "R1": "5.1k",
+  "R2": "5.1k",
+  "R3": "1k",
+  "R4": "33",
+  "R5": "100",
+  "R6": "68",
+  "R7": "100",
+  "L1": "820n",
+  "L2": "820n"
+ },
+ "decoupling": {
+  "C1": [
+   "U1",
+   "3"
+  ],
+  "C2": [
+   "U1",
+   "2"
+  ],
+  "C3": [
+   "U2",
+   "4"
+  ],
+  "C4": [
+   "U3",
+   "5"
+  ]
+ },
+ "rf_nets": [
+  "/RF_R4",
+  "/RF_ATT_IN",
+  "/RF_FILTER_IN",
+  "/RF_MID",
+  "/RF_OUT"
+ ],
+ "rf_min_width_mm": 0.5,
+ "board": {
+  "w": 50.0,
+  "h": 30.0,
+  "layers": 2,
+  "holes": [
+   [
+    3,
+    3
+   ],
+   [
+    47,
+    3
+   ],
+   [
+    3,
+    27
+   ],
+   [
+    47,
+    27
+   ]
+  ],
+  "min_clearance": 0.2,
+  "min_via_diameter": 0.6
+ }
+}
