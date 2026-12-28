@@ -339,15 +339,18 @@ class SchematicBuilder:
                 return HorizontalAlignment.HA_RIGHT
             return HorizontalAlignment.HA_CENTER
 
+        # KiCad 11 schematic field angles are relative to the parent symbol's
+        # orientation: counter-rotate by (-rot % 360) so text always renders horizontally!
+        field_angle = float((-rot) % 360)
         sym.fields_autoplaced = False
         sym.reference_field.text.position = _v(rp[0], rp[1])
-        sym.reference_field.text.attributes.angle = 0.0
+        sym.reference_field.text.attributes.angle = field_angle
         sym.reference_field.text.attributes.horizontal_alignment = _halign(rp[0])
         sym.reference_field.text.attributes.vertical_alignment = VerticalAlignment.VA_CENTER
         sym.reference_field.visible = not hide_ref
 
         sym.value_field.text.position = _v(vp[0], vp[1])
-        sym.value_field.text.attributes.angle = 0.0
+        sym.value_field.text.attributes.angle = field_angle
         sym.value_field.text.attributes.horizontal_alignment = _halign(vp[0])
         sym.value_field.text.attributes.vertical_alignment = VerticalAlignment.VA_CENTER
         sym.value_field.visible = not hide_value
