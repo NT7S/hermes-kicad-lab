@@ -538,6 +538,9 @@ class SchematicBuilder:
         lbl = cls()
         lbl.position = _v(x, y)
         lbl.text.value = text
+        # KiCad 11 kipy defaults TextAttributes.size to (0, 0), making labels
+        # invisible in schematic exports unless explicitly sized to 1.27 mm.
+        lbl.text.attributes.size = _v(1.27, 1.27)
         if float(angle) != 0.0:
             # KiCad 11.0.0-rc1 rejects setting angle even to 0.0 on some label types.
             lbl.text.attributes.angle = float(angle)
@@ -571,7 +574,14 @@ class SchematicBuilder:
         ss.position = _v(x, y)
         ss.size = _v(w, h)
         ss.name_field.text.value = name
+        ss.name_field.text.position = _v(x, snap(y - 1.27))
+        ss.name_field.text.attributes.size = _v(1.524, 1.524)
+        ss.name_field.text.attributes.bold = True
+        ss.name_field.visible = True
         ss.filename_field.text.value = filename
+        ss.filename_field.text.position = _v(x, snap(y + h + 1.27))
+        ss.filename_field.text.attributes.size = _v(1.27, 1.27)
+        ss.filename_field.visible = True
         ss.page_number = str(page)
 
         for side, nets in ((SheetSide.SHS_LEFT, left_nets), (SheetSide.SHS_RIGHT, right_nets)):
@@ -580,6 +590,7 @@ class SchematicBuilder:
                 py = snap(y + pin_start + i * pin_spacing)
                 sp = SheetPin()
                 sp.text.value = net
+                sp.text.attributes.size = _v(1.27, 1.27)
                 sp.position = _v(px, py)
                 sp.side = side
                 ss.pins.append(sp)

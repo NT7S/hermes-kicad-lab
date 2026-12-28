@@ -11,4 +11,6 @@ Bench-only experiment replacing raw S-expression generation with native KiCad 11
    - `BoardBuilder` runs native KiCad 11 forward annotation (`update_board_from_schematic`) for guaranteed 0 parity errors, configures `.kicad_pro` design rules & RF/Power netclasses, provides pad-relative decoupling placement (`place_near`), rounded `Edge.Cuts`, circular keepouts, GND pours, locked RF tracks, GCPW via stitching, pre-routing overlap check (`check_placement`), `fastroute` integration, and deterministic 45° corner chamfering via `kipy`.
 3. **Prioritized resume findings (`write_resume_message`):** Hard blockers (unrouted board / unconnected nets, parity mismatches, ERC, DRC) are ALWAYS placed first in resume messages so schematic polish nits can never starve PCB routing as happened in `E7-SD1`.
 4. **General open-hardware license check:** `consistency_silk_checks.py` now recognizes `CERN-OHL`, `MIT`, `GPL`, `Apache`, `BSD`, and `TAPR` in addition to `CC-BY`.
-5. **Streamlined, non-contradictory `kicad-schematic` v2.0 and `kicad-layout` v2.0 skills.**
+5. **Streamlined, non-contradictory `kicad-schematic` v2.1 and `kicad-layout` v2.1 skills** (in-place save discipline, 1–2 `vision_analyze` budget per phase, multi-sheet `add_subsheet()`, and `add_keepout_rect()`).
+
+See [../grading/e8-grades.md](../grading/e8-grades.md) for measured `E8-V1`, `E8-SD1`, `E8-V2`, and `E8-SD2` results.

@@ -27,8 +27,10 @@ try:
         detail["erc"] = count_erc(erc)
     if pcbs:
         drc = os.path.join(tmp, "sd-drc.json")
+        # Omit --refill-zones here so constrained bench containers do not OOM
+        # while running --schematic-parity; zones are refilled during routing.
         subprocess.run(
-            [cli, "pcb", "drc", "--format", "json", "--severity-all", "--refill-zones", "--schematic-parity", "-o", drc, pcbs[0]],
+            [cli, "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "-o", drc, pcbs[0]],
             capture_output=True,
             text=True,
         )

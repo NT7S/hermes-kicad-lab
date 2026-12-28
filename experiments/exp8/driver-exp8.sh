@@ -290,6 +290,12 @@ run_hermes() {
   local start end rc
   start=$(date +%s)
   if [ -n "$resume" ]; then
+    # If the previous pass disconnected mid-turn, Hermes marks the session paused
+    # and refuses --resume until the interrupted turn is discarded.
+    if [ "$LAST_RC" -eq 1 ] && grep -q "Gateway disconnected" "$OUT/pass-$((n-1)).err" 2>/dev/null; then
+      docker exec -u 1000:1000 -e HOME=/opt/data -e HERMES_HOME=/opt/data "$C" \
+        hermes sessions discard "$resume" --yes >> "$OUT/driver.log" 2>&1 || true
+    fi
     docker exec -u 1000:1000 -e HOME=/opt/data -e HERMES_HOME=/opt/data "$C" \
       timeout --signal=TERM --kill-after=30 "$limit" \
       hermes --in "/opt/data/$PROJ" --skills "$SKILLS" --accept-hooks --yolo \
@@ -394,7 +400,7 @@ cp -a "$HOME_DIR/logs" "$OUT/hermes-logs" 2>/dev/null || true
 score_project "$OUT/score-final.json"
 if [ "$PROJ" = "Sundial" ] || [ "$PROJ" = "PocketBias" ]; then
   mkdir -p "$OUT/renders"
-  docker exec -u 1000:1000 -w "/opt/data/$PROJ" "$C" bash -lc 'K=/opt/data/tools/kicad-11.0.0-rc1/squashfs-root/usr/bin/kicad-cli; rm -rf /tmp/e8-renders && mkdir -p /tmp/e8-renders; sch=$(ls *.kicad_sch 2>/dev/null | head -1); pcb=$(ls *.kicad_pcb 2>/dev/null | head -1); [ -n "$sch" ] && $K sch export pdf -o /tmp/e8-renders/schematic.pdf "$sch"; [ -n "$sch" ] && $K sch export svg -o /tmp/e8-renders "$sch"; [ -n "$pcb" ] && $K pcb render --side top -o /tmp/e8-renders/top.png "$pcb"; [ -n "$pcb" ] && $K pcb render --side bottom -o /tmp/e8-renders/bottom.png "$pcb"; [ -n "$sch" ] && $K sch erc --format json --severity-all -o /tmp/e8-renders/erc.json "$sch"; [ -n "$pcb" ] && $K pcb drc --format json --severity-all --refill-zones --schematic-parity -o /tmp/e8-renders/drc.json "$pcb"; true' > "$OUT/renders/export.log" 2>&1 || true
+  docker exec -u 1000:1000 -w "/opt/data/$PROJ" "$C" bash -lc 'K=/opt/data/tools/kicad-11.0.0-rc1/squashfs-root/usr/bin/kicad-cli; rm -rf /tmp/e8-renders && mkdir -p /tmp/e8-renders; sch=$(ls *.kicad_sch 2>/dev/null | head -1); pcb=$(ls *.kicad_pcb 2>/dev/null | head -1); [ -n "$sch" ] && $K sch export pdf -o /tmp/e8-renders/schematic.pdf "$sch"; [ -n "$sch" ] && $K sch export svg -o /tmp/e8-renders "$sch"; [ -n "$pcb" ] && $K pcb render --side top -o /tmp/e8-renders/top.png "$pcb"; [ -n "$pcb" ] && $K pcb render --side bottom -o /tmp/e8-renders/bottom.png "$pcb"; [ -n "$sch" ] && $K sch erc --format json --severity-all -o /tmp/e8-renders/erc.json "$sch"; [ -n "$pcb" ] && $K pcb drc --format json --severity-all --schematic-parity -o /tmp/e8-renders/drc.json "$pcb"; true' > "$OUT/renders/export.log" 2>&1 || true
   docker cp "$C:/tmp/e8-renders/." "$OUT/renders/" >/dev/null 2>&1 || log "renders missing"
   run_check "$OUT/check-final.json"
 fi
