@@ -1,138 +1,109 @@
 ---
 name: kicad-layout
-description: Use when placing or routing KiCad PCB layouts.
-version: 1.1.0
+description: Place, forward-annotate, route, and verify KiCad 11 PCBs using native kipy (kicad11_kit) and fastroute.
+version: 2.0.0
 author: Hermes
 license: MIT
 metadata:
   hermes:
-    tags: [KiCad, PCB, Routing, Silkscreen]
-    related_skills: [kicad-pcb, kicad-export, layout-placement]
+    tags: [KiCad, KiCad11, kipy, PCB, Routing, fastroute, Silkscreen]
+    related_skills: [kicad-schematic, kicad-headless]
 ---
 
-# KiCad PCB Placement and Routing
+# KiCad 11 PCB Placement & Routing (`kipy` + `fastroute`)
 
-## Jason's routing rules (required)
+**Core Rule:** Never build `.kicad_pcb` files or netlists by hand. Use **`kicad11_kit.BoardBuilder`** (native KiCad 11 `kipy` IPC API) for forward annotation, board outline, design rules/netclasses, footprint placement, keepouts, copper pours, locked RF tracks, and 45° corner chamfering, plus **`fastroute`** for routing.
 
-- Try fastroute first for routing, on a staging copy of the board.
-- fastroute 0.2.0 works with KiCad 11 through `/opt/data/tools/fastroute-kicad11/fastroute_kicad11.py` (tested 2026-12-24 on stripped copies of the TenMark run 1, run 2 and run 3 boards). Do not use `route_cli.py`: it needs `pcbnew`, which KiCad 11 does not provide here. The tool copies the project to a new `--out-dir`, exports the DSN with KiCad 11 `kicad-cli`, routes with `/opt/data/tools/fastroute-0.2.0/fastroute --router.max_bend_angle=45`, imports the SES tracks and vias by editing the board file, refills zones, and runs KiCad 11 DRC with schematic parity. It never modifies the input board. `--out-dir` must not already exist.
-- Normal command:
-  `python3 /opt/data/tools/fastroute-kicad11/fastroute_kicad11.py BOARD.kicad_pcb --out-dir OUT_DIR --clear`
-  `--clear` removes unlocked tracks, vias and arcs on the copy before routing and keeps locked ones. Omit `--clear` to route only what is still open. The minimum trace width defaults to the project's `min_track_width`.
-- Edge-mount SMA whose pad centers sit on the board outline, as on the run 3 board where J2 is at x = 50 on a 50 mm board: fastroute reports the pins on or outside the outline and leaves `/RF_OUT` and the J2 GND pads unrouted. Use a routing-only move in the temporary DSN, and keep the shift smaller than the inward copper of the pad so the imported track still ends inside the real pad. For that J2, `--dsn-move=J2,-1.0,0` worked. Do not move the footprint on the board, and do not loosen edge clearance or other board rules.
-- GND with pours: leave GND to the pours. If a GND pad is copper on one layer only and lies on the board edge, the front pour may give it only one thermal spoke, and DRC reports `starved_thermal`. Add a GND stitching via on that pad, inside the board, the way run 3 did: `--add-via=GND,48,10.75 --add-via=GND,48,19.25`. Pads that have copper on both F.Cu and B.Cu, as on runs 1 and 2, connected through the pours without extra vias. The run 3 command that passed DRC under the original rules:
-  `python3 /opt/data/tools/fastroute-kicad11/fastroute_kicad11.py BOARD.kicad_pcb --out-dir OUT_DIR --clear --dsn-move=J2,-1.0,0 --add-via=GND,48,10.75 --add-via=GND,48,19.25`
-- Limits: the router uses the netclass width it sees, which was 0.2 mm on these boards. Run 2 defines an RF class of 0.5 mm, but no net is assigned to it, so RF traces came out at 0.2 mm. After routing, inspect RF nets. If an RF path is too thin, too long, or badly shaped, reroute that net manually at the intended width. A locked track is kept and exported as fixed wiring, but in one test the router left a locked +3V3 segment dangling, so check DRC after routing a board that has locked tracks. If the tool leaves unconnected items or DRC errors, say what failed and finish that part manually. Do not treat a SES file as a finished board, and do not switch to FreeRouting or another autorouter unless Jason asks.
-- Every trace segment must be at 0, 45, 90 or 135 degrees. No arbitrary angles, on any net.
-- No 90-degree corners on any net, including power and CC nets. Chamfer every 90-degree corner to 45 degrees.
-- Keep the tracks that fastroute produced. Do not discard all fastroute tracks and replace them with hand-coded routes.
-- Do not hand-code a perimeter loop around the board edge. Avoid perimeter detours.
-- Keep fastroute's non-RF routes. Only manually reroute an RF or high-speed net when fastroute's path is electrically poor, and then reroute only that net.
-- Before reporting the board done, run the finish check; it measures segment angles and flags off-grid segments and 90-degree corners on signal nets.
+## Phased PCB Workflow (Follow in Exact Order)
 
+### Phase 3 — Forward Annotate & Place (Get `parity=0` and `overlaps=0` Before Routing)
 
-Use this skill to place and route KiCad PCBs with Jason's presentation and routing preferences. It does not replace schematic review, electrical validation, mechanical review, or fabrication approval. It uses the KiCad CLI and `pcbnew`; fastroute is the first choice for routing, through the KiCad 11 tool in Jason's routing rules above.
+Write a reproducible script (e.g. `build_pcb.py`) and run it with `/opt/data/venvs/kicad11/bin/python build_pcb.py`:
 
-## When to Use
+```python
+from kicad11_kit import BoardBuilder, open_kicad
+from kipy.proto.common.types import DocumentType
 
-- Place or route a KiCad PCB.
-- Apply blue soldermask, top-silkscreen reference designators, board branding, or copper revision labels.
-- Try fastroute first for routing, and keep every trace segment at 0, 45, 90 or 135 degrees with no arbitrary angles.
-- No 90-degree corners in signal traces; chamfer them with 45-degree bends.
-- Review a PCB before DRC or fabrication export.
+with open_kicad(load_libs=True) as (kc, paths):
+    sch_doc = kc.open_document("MyBoard.kicad_sch", DocumentType.DOCTYPE_SCHEMATIC)
+    b = BoardBuilder(kc, paths, "MyBoard.kicad_pcb", create=True, sch_doc=sch_doc)
 
-## Prerequisites
+    # 1. Native KiCad 11 forward annotation -> guarantees 0 schematic parity errors!
+    b.sync_from_schematic()
 
-- KiCad CLI and, for scripting, KiCad Python with `pcbnew`.
-- The canonical `.kicad_pcb`; `.kicad_pro` and `.kicad_dru` when present.
-- fastroute 0.2.0 is installed at `/opt/data/tools/fastroute-0.2.0/fastroute`. Do not build it with cargo. The KiCad 11 flow is `/opt/data/tools/fastroute-kicad11/fastroute_kicad11.py`.
-- The documented fastroute KiCad plugin uses the classic `pcbnew` Python API (KiCad 7–10); verify compatibility with the project's KiCad version before relying on it.
-- No credentials are required.
+    # 2. Board outline, origin, and .kicad_pro rules + RF/Power netclasses
+    b.set_origin(0.0, 0.0)
+    b.set_outline_rect(64.0, 50.0, corner_radius_mm=2.5, centered=True)
+    b.save()
+    b.configure_project_rules(
+        min_clearance_mm=0.2,
+        min_track_width_mm=0.2,
+        min_via_diameter_mm=0.6,
+        min_via_drill_mm=0.3,
+        min_copper_edge_mm=0.5,
+        netclasses={
+            "RF_50OHM": {"track_width": 0.5, "clearance": 0.25},
+            "POWER": {"track_width": 0.4, "clearance": 0.2},
+        },
+        netclass_assignments={"/RF_OUT": ["RF_50OHM"], "+3V3": ["POWER"]},
+    )
 
-## How to Run
+    # 3. Place footprints cleanly (horizontal F.SilkS refs enforced automatically)
+    b.place_many({
+        "H1": {"x": -27.0, "y": -20.0, "lock": True},
+        "J1": {"x": 32.0, "y": 0.0, "rot": 0, "lock": True},
+        "U1": {"x": -10.0, "y": 0.0, "rot": 0},
+    })
+    # Place bypass caps directly relative to target IC pads (< 2.0 mm pad-to-pad)
+    b.place_near("C1", "U1", target_pad="3", dx=-2.5, dy=0.0, rot=90)
 
-Invoke commands through the `terminal` tool. Use `read_file`, `write_file`, and `patch` for board edits, and `vision_analyze` for rendered inspection.
+    # 4. Mounting-hole copper/track/via keepouts & GND pour
+    b.add_keepout_circle(-27.0, -20.0, 8.0)
+    b.add_copper_pour(net="GND", layers=("B.Cu",), clearance_mm=0.25, edge_inset_mm=0.5)
 
-Run fastroute on a staging copy with the KiCad 11 tool. `--out-dir` must be a new directory:
+    # 5. Board branding (F.SilkS) + sequential copper revision (F.Cu)
+    b.add_text("MyBoard  NT7S 2026", 0.0, -22.0, layer="F.SilkS")
+    b.add_text("CERN-OHL-S v2", 0.0, 22.0, layer="F.SilkS")
+    b.add_text("Rev A", 18.0, -22.0, layer="F.Cu")
 
-```bash
-python3 /opt/data/tools/fastroute-kicad11/fastroute_kicad11.py board.kicad_pcb --out-dir build/fastroute-routed --clear
+    # 6. Pre-routing placement gate — fix overlaps BEFORE routing!
+    pl = b.check_placement()
+    print(pl)
+    b.save()
 ```
 
-If preparing DSN manually, use the source-supported `(snap_angle fortyfive_degree)` rule.
+### Phase 4 — Route with `fastroute` + Deterministic 45° Chamfer + DRC
 
-## Quick Reference
+If the spec requires a straight controlled-impedance RF path (e.g. `1.5 mm` or `0.5 mm` 50 Ω trace), either assign those nets to `RF_50OHM` in `configure_project_rules()` OR pre-route them with `b.add_track(..., locked=True)` + `b.stitch_gnd_along(...)` before running `route` without `--clear`.
 
-- Blue soldermask in every render and fabrication/order preview.
-- `F.Silkscreen`: reference designators, normally at 0° in the normal top view.
-- `F.Silkscreen`: board name, author/year, and license; add `etherkit.com` for Etherkit-org boards.
-- `F.Cu`: `Rev A`, `Rev B`, and subsequent sequential letters.
-- NT7S org author text: `NT7S <year>`; Etherkit org author text: `Etherkit LLC <year>`.
-- `(snap_angle fortyfive_degree)` for Specctra 45-degree routing.
-- `--router.max_bend_angle=45` for fastroute corner chamfering.
-- Omit `--clear` to route only the open connections and keep the existing tracks.
-
-## Procedure
-
-1. Resolve the canonical board path and make a backup. Keep one writer on the active board; keep staged router output separate until reviewed.
-2. Apply the presentation rules:
-   - Use blue soldermask for every render and fabrication/order preview.
-   - Place reference designators on `F.Silkscreen` whenever practical, facing up (normally 0°) in the normal board orientation. Use another layer only when space or assembly constraints require it.
-   - Put the board name and license on `F.Silkscreen`. Use `NT7S <year>` for an NT7S-org board or `Etherkit LLC <year>` for an Etherkit-org board. Add `etherkit.com` to the silkscreen for Etherkit-org boards.
-   - Put `Rev A`, `Rev B`, and later sequential letters on `F.Cu`, starting with A. Do not substitute a numeric revision scheme.
-3. Route with 45-degree angles:
-   - Try fastroute first on a staging copy, with the KiCad 11 tool in Jason's routing rules above. Then inspect the result, and reroute critical RF, high-speed, and impedance-controlled nets manually when the autorouted path is electrically poor.
-   - Use `--keep-existing` or lock critical tracks/vias so the router does not move them unexpectedly.
-   - Request 45-degree routing with `(snap_angle fortyfive_degree)` in DSN and `--router.max_bend_angle=45` in fastroute. Inspect every resulting track segment and manually correct exceptions.
-   - Preserve zone stitching and review copper-text keepouts and zone refills after routing.
-4. Render and inspect the board:
+Run routing + deterministic 45° corner chamfering + zone refill + schematic-parity DRC in one call:
 
 ```bash
-kicad-cli pcb render \
-  --output build/top.png \
-  --width 1280 --height 720 \
-  --background transparent --quality basic \
-  --preset follow_pcb_editor \
-  --light-top 0 --light-bottom 0 \
-  --light-side 0.5 --light-camera 0 \
-  --light-side-elevation 60 \
-  --side top board.kicad_pcb
+PY=/opt/data/venvs/kicad11/bin/python
+$PY -m kicad11_kit.cli route . --clear
 ```
 
-Set the render/fabrication preview to blue soldermask, then use `vision_analyze` to check the reference designators, branding, revision text, and track angles.
-5. Validate before promoting the staged board:
+- For edge-mount SMA connectors whose pad center sits on `Edge.Cuts`, pass `--dsn-move J1,-1.0,0` (temporary routing-only shift; never moves the real footprint).
+- For single-layer edge GND pads that report `starved_thermal`, pass `--add-via GND,X,Y`.
+- **Keep `fastroute` tracks.** Never discard `fastroute` output to hand-code perimeter loops around the board edge.
+- Never waste turns hand-fixing 90° corners: `kicad11_kit.cli chamfer .` fixes them deterministically via `kipy`.
+
+### Phase 5 — Silkscreen Polish, Final Verification & Renders
 
 ```bash
-kicad-cli pcb drc \
-  --output build/board-drc.rpt \
-  --format report --units mm \
-  --severity-warning --severity-error \
-  --refill-zones --schematic-parity \
-  --exit-code-violations board.kicad_pcb
+PY=/opt/data/venvs/kicad11/bin/python
+# Fix any clipped/missing silkscreen or vertical refs deterministically if flagged:
+python3 helpers/silk_helpers.py check .
+# Full prioritized verification (hard blockers first, polish second):
+$PY -m kicad11_kit.cli verify .
+# Render top/bottom blue-soldermask PNGs & schematic PDF:
+$PY -m kicad11_kit.cli render . --out-dir renders
 ```
 
-Require DRC success with zero violations and zero unconnected items, then promote the reviewed board to the canonical path.
+## Jason's PCB Presentation Rules
 
-## Pitfalls
-
-- The documented fastroute plugin supports the classic `pcbnew` Python API (KiCad 7–10), which KiCad 11 does not provide here. Use `/opt/data/tools/fastroute-kicad11/fastroute_kicad11.py` instead of that plugin.
-- `--router.max_bend_angle=45` chamfers 90-degree corners after optimization; it does not guarantee that every segment is 45 degrees. Measure the final track angles.
-- Autorouting can move unlocked tracks and vias and can change zone behavior. Use a staging board, locking, or `--keep-existing` for critical routing.
-- Blue soldermask may be a render or fabrication/order setting rather than a property stored in `.kicad_pcb`; verify the actual preview and order settings.
-- The example repository contains numeric `Rev 7` and some non-45-degree tracks. Those are observations, not permission to violate Jason's sequential-letter and 45-degree requirements.
-- Bottom-side or upside-down reference text is a fallback, not the preferred presentation.
-
-## Verification
-
-Run the DRC check through the `terminal` tool:
-
-```bash
-kicad-cli pcb drc \
-  --output build/board-drc.rpt \
-  --format report --units mm \
-  --severity-warning --severity-error \
-  --refill-zones --schematic-parity \
-  --exit-code-violations board.kicad_pcb
-```
-
-Expected result: exit code 0, zero DRC violations, and zero unconnected items. Also inspect the blue render and the silkscreen/copper labels before fabrication.
+- **Blue soldermask** in renders and fab notes.
+- **Top silkscreen (`F.SilkS`):** horizontal (`0°`) reference designators, board name, `NT7S <year>` (or `Etherkit LLC <year>` + `etherkit.com`), and open-hardware license (`CC-BY-SA 4.0` or `CERN-OHL-S v2`).
+- **Copper revision (`F.Cu`):** `Rev A`, `Rev B`, ... (never numeric).
+- **Routing:** 0/45/90/135° segments only; **0 ninety-degree corners** on any net.
+- **Done criteria:** `kicad11_kit.cli verify` reports `hard_blockers: []` (`erc_violations: 0`, `drc_violations: 0`, `unconnected: 0`, `parity: 0`) and visually clean renders.

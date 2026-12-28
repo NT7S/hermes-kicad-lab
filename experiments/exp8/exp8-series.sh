@@ -1,0 +1,45 @@
+#!/bin/bash
+# Experiment 8 series: TenMark validation (E8-V1), then Sundial (E8-SD1),
+# using native KiCad 11 kipy (`kicad11_kit`), `kicad11` MCP server, and prioritized resume checks.
+# Stops hermes-ho95-bench when the series exits. Never touches live eddie-ee.
+set -u
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BASE="${HO95_OPTIMIZE:-$HOME/ho95-scratch/optimize}"
+DRIVER="$REPO_ROOT/experiments/exp8/driver-exp8.sh"
+LOG="$BASE/runs/exp8-series.log"
+C="${HO95_BENCH_CONTAINER:-hermes-ho95-bench}"
+
+if pgrep -f 'baseline-series\.sh' >/dev/null || pgrep -f 'exp[24567]-series\.sh' >/dev/null \
+   || pgrep -f 'driver-exp[245678]\.sh' >/dev/null; then
+  echo "refusing: another bench series or driver is still running" >&2
+  exit 2
+fi
+
+stop_bench() {
+  docker stop "$C" >/dev/null 2>&1 || true
+  echo "$(date '+%F %T %Z') bench $C stopped" >> "$LOG"
+}
+trap stop_bench EXIT
+
+mkdir -p "$(dirname "$LOG")"
+echo "$(date '+%F %T %Z') exp8 series start" >> "$LOG"
+docker start "$C" >> "$LOG" 2>&1 || { echo "$(date '+%F %T %Z') failed to start $C" >> "$LOG"; exit 5; }
+sleep 2
+echo "$(date '+%F %T %Z') bench $C $(docker inspect -f '{{.State.Status}}' "$C")" >> "$LOG"
+
+echo "$(date '+%F %T %Z') begin E8-V1 (TenMark S3)" >> "$LOG"
+"$DRIVER" S3 "E8-V1" TenMark >> "$LOG" 2>&1
+rc1=$?
+echo "$(date '+%F %T %Z') end E8-V1 rc=$rc1" >> "$LOG"
+
+if [ "$(docker inspect -f '{{.State.Running}}' "$C" 2>/dev/null)" != "true" ]; then
+  docker start "$C" >> "$LOG" 2>&1 || true
+  sleep 2
+fi
+
+echo "$(date '+%F %T %Z') begin E8-SD1 (Sundial)" >> "$LOG"
+"$DRIVER" S3 "E8-SD1" Sundial >> "$LOG" 2>&1
+rc2=$?
+echo "$(date '+%F %T %Z') end E8-SD1 rc=$rc2" >> "$LOG"
+echo "$(date '+%F %T %Z') exp8 series done (E8-V1=$rc1, E8-SD1=$rc2)" >> "$LOG"
+exit "$rc2"

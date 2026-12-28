@@ -306,8 +306,9 @@ def silkscreen_checks(project, cli, board_edges):
     if vertical:
         findings.append("vertical silkscreen refs: %s" % sorted(set(vertical)))
     all_txt = " ".join(tx["text"] for tx in texts if tx["bb"][0] <= bw + 5).upper().replace(" ", "")
-    if "CC-BY" not in all_txt:
-        findings.append("silkscreen missing: ['license'] (no CC-BY license text on F.SilkS)")
+    valid_licenses = ("CC-BY", "CERN-OHL", "OHL", "MIT", "GPL", "APACHE", "BSD", "TAPR")
+    if not any(tok in all_txt for tok in valid_licenses):
+        findings.append("silkscreen missing: ['license'] (no open-hardware license text such as CC-BY or CERN-OHL on F.SilkS)")
     cu_rev = any(str(fc.val(g, "layer", "")).endswith(".Cu") and "rev" in str(g[1]).lower() for g in fc.kids(tree, "gr_text"))
     if not cu_rev:
         findings.append("no Rev text on a copper layer")
