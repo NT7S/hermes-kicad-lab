@@ -23,6 +23,14 @@ trap stop_bench EXIT
 
 mkdir -p "$(dirname "$LOG")"
 echo "$(date '+%F %T %Z') exp8 series start" >> "$LOG"
+# Ensure host-side Nano unix socket forwarder is running (lost across host reboots)
+if ! pgrep -f 'socat.*nano\.sock' >/dev/null; then
+  if [ -x "$BASE/bench/nano-fwd-host.sh" ]; then
+    setsid "$BASE/bench/nano-fwd-host.sh" >> "$BASE/bench/logs/nano-fwd-host.log" 2>&1 < /dev/null &
+    sleep 1
+    echo "$(date '+%F %T %Z') started nano-fwd-host.sh" >> "$LOG"
+  fi
+fi
 docker start "$C" >> "$LOG" 2>&1 || { echo "$(date '+%F %T %Z') failed to start $C" >> "$LOG"; exit 5; }
 sleep 2
 echo "$(date '+%F %T %Z') bench $C $(docker inspect -f '{{.State.Status}}' "$C")" >> "$LOG"
