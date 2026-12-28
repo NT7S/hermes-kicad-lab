@@ -216,13 +216,13 @@ class BoardBuilder:
         classes = ns.setdefault("classes", [])
         by_name = {c["name"]: c for c in classes}
 
-        # Update Default class floor too
+        # Update Default class floor directly to match configured rules
         default_cls = by_name.get("Default")
         if default_cls is not None:
-            default_cls["clearance"] = max(float(default_cls.get("clearance", 0.2)), float(min_clearance_mm))
-            default_cls["track_width"] = max(float(default_cls.get("track_width", 0.2)), float(min_track_width_mm))
-            default_cls["via_diameter"] = max(float(default_cls.get("via_diameter", 0.6)), float(min_via_diameter_mm))
-            default_cls["via_drill"] = max(float(default_cls.get("via_drill", 0.3)), float(min_via_drill_mm))
+            default_cls["clearance"] = float(min_clearance_mm)
+            default_cls["track_width"] = float(min_track_width_mm)
+            default_cls["via_diameter"] = float(min_via_diameter_mm)
+            default_cls["via_drill"] = float(min_via_drill_mm)
 
         if netclasses:
             prio = 1
@@ -297,6 +297,7 @@ class BoardBuilder:
           `"U1": {"x": 20.0, "y": 15.0, "rot": 0, "side": "top", "lock": False,
                   "ref_offset": (0, -2.5), "hide_value": True, "hide_ref": False}`
         """
+        from kipy.board_types import Field
         from kipy.geometry import Angle
         from kipy.util.units import from_mm
 
@@ -318,14 +319,31 @@ class BoardBuilder:
             if spec.get("lock"):
                 fp.locked = True
 
-            # Enforce Jason's horizontal F.SilkS reference preference
+            # Enforce Jason's horizontal silkscreen reference preference
             fp.reference_field.text.attributes.angle = 0.0
             fp.reference_field.text.attributes.keep_upright = True
+            already_bottom = fp.layer == _layer_enum("B.Cu")
+            want_bottom = spec.get("side", "top").lower() == "bottom"
+            fp.reference_field.layer = _layer_enum("B.SilkS" if (already_bottom and want_bottom) else "F.SilkS")
             if "hide_ref" in spec:
                 fp.reference_field.visible = not bool(spec["hide_ref"])
+            else:
+                fp.reference_field.visible = True
             if "ref_offset" in spec and spec["ref_offset"] is not None:
                 dx, dy = spec["ref_offset"]
-                fp.reference_field.text.position = _v(x + float(dx), y + float(dy))
+                rx, ry = x + float(dx), y + float(dy)
+                fp.reference_field.text.position = _v(rx, ry)
+            else:
+                rx, ry = x, y
+            # KiCad 11 includes hidden Value/Datasheet/Description/Field text in
+            # footprint bounding boxes. Co-locate hidden fields on the footprint
+            # so metadata never triggers false out-of-bounds or overlap reports.
+            fp.value_field.text.position = _v(x, y)
+            for field in (fp.datasheet_field, fp.description_field):
+                field.text.position = _v(x, y)
+            for item in fp.definition.items:
+                if isinstance(item, Field):
+                    item.text.position = _v(x, y)
             if spec.get("hide_value", True):
                 fp.value_field.visible = False
 
@@ -393,6 +411,42 @@ class BoardBuilder:
         for i in range(segments):
             ang = 2.0 * math.pi * i / segments
             pl.append(PolyLineNode.from_point(_v(x_mm + r * math.cos(ang), y_mm + r * math.sin(ang))))
+        pwh = PolygonWithHoles()
+        pwh.outline = pl
+        z.outline = pwh
+        return self.board.create_items([z])[0]
+
+    def add_keepout_rect(
+        self,
+        x0_mm: float,
+        y0_mm: float,
+        x1_mm: float,
+        y1_mm: float,
+        *,
+        layers: Sequence[str] = ("F.Cu", "B.Cu"),
+        copper: bool = True,
+        tracks: bool = True,
+        vias: bool = True,
+        footprints: bool = False,
+    ) -> Any:
+        """Create a rectangular KiCad keepout rule area (e.g., under supercaps or antennas)."""
+        from kipy.board_types import Zone
+        from kipy.geometry import PolygonWithHoles, PolyLine, PolyLineNode
+        from kipy.proto.board.board_types_pb2 import ZoneType
+
+        z = Zone()
+        z.type = ZoneType.ZT_RULE_AREA
+        z.layers = [_layer_enum(ly) for ly in layers]
+        ras = z._proto.rule_area_settings
+        ras.keepout_copper = copper
+        ras.keepout_tracks = tracks
+        ras.keepout_vias = vias
+        ras.keepout_footprints = footprints
+
+        pl = PolyLine()
+        pl.closed = True
+        for px, py in [(x0_mm, y0_mm), (x1_mm, y0_mm), (x1_mm, y1_mm), (x0_mm, y1_mm)]:
+            pl.append(PolyLineNode.from_point(_v(px, py)))
         pwh = PolygonWithHoles()
         pwh.outline = pl
         z.outline = pwh

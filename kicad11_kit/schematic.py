@@ -141,7 +141,11 @@ class SchematicBuilder:
         else:
             self.doc = kc.open_document(str(self.sch_path), DocumentType.DOCTYPE_SCHEMATIC)
 
-        self.sch = kc.get_schematic()
+        from kipy.schematic import Schematic
+
+        # Bind directly to `self.doc` so multiple open sheets (root + child
+        # subsheets) can be built in the same KiCad session without colliding.
+        self.sch = Schematic(kc._client, self.doc)
 
         # Configure US Letter landscape (Jason's mandatory schematic paper preference)
         ps = self.sch.get_page_settings()
@@ -248,6 +252,8 @@ class SchematicBuilder:
         rot: int = 0,
         value: str | None = None,
         footprint: str | None = None,
+        datasheet: str | None = None,
+        description: str | None = None,
         fields: dict[str, str] | None = None,
         unit: int | None = None,
         show_pins: bool | None = None,
@@ -265,6 +271,12 @@ class SchematicBuilder:
 
         x, y = snap(x), snap(y)
         rot = int(rot) % 360
+        # Warm the document-specific library symbol before placement; KiCad 11 RC1
+        # can otherwise report a spurious "symbol not found" on first use.
+        try:
+            self.kc.get_library_symbol(lib_id, document=self.doc)
+        except Exception:
+            pass
         sym = self.sch.place_symbol_from_library(
             lib_id,
             _v(x, y),
@@ -300,6 +312,10 @@ class SchematicBuilder:
             sym.value_field.text.value = str(value)
         if footprint is not None:
             sym.footprint_field.text.value = str(footprint)
+        if datasheet is not None:
+            sym.datasheet_field.text.value = str(datasheet)
+        if description is not None:
+            sym.description_field.text.value = str(description)
         if dnp:
             sym.attributes.do_not_populate = True
 
@@ -344,6 +360,15 @@ class SchematicBuilder:
         if fields:
             existing = {f.name: f for f in sym.user_fields}
             for fname, fval in fields.items():
+                low = str(fname).strip().lower()
+                if low == "description":
+                    sym.description_field.text.value = str(fval)
+                    sym.description_field.visible = False
+                    continue
+                if low == "datasheet":
+                    sym.datasheet_field.text.value = str(fval)
+                    sym.datasheet_field.visible = False
+                    continue
                 if fname in existing:
                     existing[fname].text.value = str(fval)
                     existing[fname].visible = False
@@ -513,9 +538,63 @@ class SchematicBuilder:
         lbl = cls()
         lbl.position = _v(x, y)
         lbl.text.value = text
-        lbl.text.attributes.angle = float(angle)
+        if float(angle) != 0.0:
+            # KiCad 11.0.0-rc1 rejects setting angle even to 0.0 on some label types.
+            lbl.text.attributes.angle = float(angle)
         self._pending_items.append(lbl)
         return (x, y)
+
+    def add_subsheet(
+        self,
+        name: str,
+        filename: str,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        *,
+        page: int | str = 2,
+        left_nets: Sequence[str] = (),
+        right_nets: Sequence[str] = (),
+        pin_start: float = 5.08,
+        pin_spacing: float = 5.08,
+        label_stub: float = 10.16,
+        label_kind: str = "local",
+    ) -> Any:
+        """Add a hierarchical SheetSymbol with outward pins, stubs, and labels."""
+        from kipy.proto.common.types import HorizontalAlignment, VerticalAlignment
+        from kipy.proto.schematic.schematic_types_pb2 import SheetSide
+        from kipy.schematic_types import SheetPin, SheetSymbol
+
+        x, y, w, h = snap(x), snap(y), snap(w), snap(h)
+        ss = SheetSymbol()
+        ss.position = _v(x, y)
+        ss.size = _v(w, h)
+        ss.name_field.text.value = name
+        ss.filename_field.text.value = filename
+        ss.page_number = str(page)
+
+        for side, nets in ((SheetSide.SHS_LEFT, left_nets), (SheetSide.SHS_RIGHT, right_nets)):
+            for i, net in enumerate(nets):
+                px = snap(x if side == SheetSide.SHS_LEFT else x + w)
+                py = snap(y + pin_start + i * pin_spacing)
+                sp = SheetPin()
+                sp.text.value = net
+                sp.position = _v(px, py)
+                sp.side = side
+                ss.pins.append(sp)
+                outward = -label_stub if side == SheetSide.SHS_LEFT else label_stub
+                outer = (snap(px + outward), py)
+                self.wire((px, py), outer)
+                self.label(net, outer, kind=label_kind)
+                lbl = self._pending_items[-1]
+                lbl.text.attributes.horizontal_alignment = (
+                    HorizontalAlignment.HA_RIGHT if side == SheetSide.SHS_LEFT else HorizontalAlignment.HA_LEFT
+                )
+                lbl.text.attributes.vertical_alignment = VerticalAlignment.VA_CENTER
+
+        self._pending_items.append(ss)
+        return ss
 
     def power(
         self,

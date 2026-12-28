@@ -1,7 +1,7 @@
 ---
 name: kicad-layout
 description: Place, forward-annotate, route, and verify KiCad 11 PCBs using native kipy (kicad11_kit) and fastroute.
-version: 2.0.0
+version: 2.1.0
 author: Hermes
 license: MIT
 metadata:
@@ -57,8 +57,9 @@ with open_kicad(load_libs=True) as (kc, paths):
     # Place bypass caps directly relative to target IC pads (< 2.0 mm pad-to-pad)
     b.place_near("C1", "U1", target_pad="3", dx=-2.5, dy=0.0, rot=90)
 
-    # 4. Mounting-hole copper/track/via keepouts & GND pour
+    # 4. Mounting-hole / RF keepouts & GND pour
     b.add_keepout_circle(-27.0, -20.0, 8.0)
+    # Use b.add_keepout_rect(x0, y0, x1, y1) for rectangular keepouts (supercaps, antennas)
     b.add_copper_pour(net="GND", layers=("B.Cu",), clearance_mm=0.25, edge_inset_mm=0.5)
 
     # 5. Board branding (F.SilkS) + sequential copper revision (F.Cu)
@@ -106,4 +107,5 @@ $PY -m kicad11_kit.cli render . --out-dir renders
 - **Top silkscreen (`F.SilkS`):** horizontal (`0°`) reference designators, board name, `NT7S <year>` (or `Etherkit LLC <year>` + `etherkit.com`), and open-hardware license (`CC-BY-SA 4.0` or `CERN-OHL-S v2`).
 - **Copper revision (`F.Cu`):** `Rev A`, `Rev B`, ... (never numeric).
 - **Routing:** 0/45/90/135° segments only; **0 ninety-degree corners** on any net.
+- **Save in place & vision cap:** Always save/promote final `.kicad_pcb`, `.kicad_pro`, `.kicad_sch`, and renders directly into the active project folder (never leave them in scratch dirs). Keep `vision_analyze` to **1–2 checks** per phase.
 - **Done criteria:** `kicad11_kit.cli verify` reports `hard_blockers: []` (`erc_violations: 0`, `drc_violations: 0`, `unconnected: 0`, `parity: 0`) and visually clean renders.

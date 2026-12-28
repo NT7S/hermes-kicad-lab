@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -109,10 +110,15 @@ def ensure_kicad11_env(
     os.environ["KICAD11_SYMBOL_DIR"] = str(paths.symbols_dir)
     os.environ["KICAD11_FOOTPRINT_DIR"] = str(paths.footprints_dir)
     os.environ["KICAD11_SYMBOLS"] = str(paths.symbols_dir)
+    # KiCad 11 RC1 template library tables still reference ${KICAD10_*_DIR}.
+    # Define both generations so tables resolve to this KiCad 11 installation.
+    os.environ["KICAD10_SYMBOL_DIR"] = str(paths.symbols_dir)
+    os.environ["KICAD10_FOOTPRINT_DIR"] = str(paths.footprints_dir)
     # Keep 3D model dir defined so KiCad never warns on unset template vars
     models_dir = paths.share_dir / "3dmodels"
     if models_dir.is_dir():
         os.environ.setdefault("KICAD11_3DMODEL_DIR", str(models_dir))
+        os.environ.setdefault("KICAD10_3DMODEL_DIR", str(models_dir))
 
     return paths, xdg
 
@@ -129,20 +135,37 @@ def open_kicad(
     """Context manager that boots headless `kicad-cli api-server` with libraries ready."""
     from kipy import KiCad
     from kipy.proto.common.types.library_types_pb2 import LibraryLoadStatus
+    from kipy.server import KiCadServer
 
     paths, xdg = ensure_kicad11_env(isolated_config=isolated_config)
     fp_str = str(Path(file_path).resolve()) if file_path is not None else None
 
+    # KiCad 11.0.0-rc1's KiCad(headless=True) wrapper can drop the server during
+    # library init; managing KiCadServer explicitly and attaching a client is stable.
+    server = KiCadServer(str(paths.kicad_cli), file_path=fp_str)
     try:
+        server.start()
+        server.wait_for_ready(timeout_s=max(float(timeout_ms) / 1000.0, 5.0))
         with KiCad(
-            headless=True,
-            kicad_cli_path=str(paths.kicad_cli),
-            file_path=fp_str,
+            headless=False,
+            socket_path=server.socket_url,
             timeout_ms=timeout_ms,
         ) as kc:
             if load_libs:
+                kc.get_version()
+                time.sleep(1.5)
                 kc.load_all_libraries()
-                statuses = kc.wait_for_libraries(timeout_s=lib_timeout_s)
+                deadline = time.monotonic() + lib_timeout_s
+                while True:
+                    try:
+                        statuses = kc.wait_for_libraries(
+                            timeout_s=max(1.0, min(30.0, deadline - time.monotonic()))
+                        )
+                        break
+                    except Exception as exc:
+                        if exc.__class__.__name__ != "ConnectionError" or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(1.0)
                 loaded = sum(1 for s in statuses if s.status == LibraryLoadStatus.LLS_LOADED)
                 if loaded == 0:
                     raise RuntimeError(
@@ -151,5 +174,6 @@ def open_kicad(
                     )
             yield kc, paths
     finally:
+        server.stop()
         if isolated_config:
             shutil.rmtree(xdg, ignore_errors=True)

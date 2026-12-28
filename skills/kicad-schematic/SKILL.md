@@ -1,7 +1,7 @@
 ---
 name: kicad-schematic
 description: Create or review KiCad 11 schematics using the native KiCad 11 IPC Python API (kipy) via kicad11_kit.
-version: 2.0.0
+version: 2.1.0
 author: Hermes
 license: MIT
 metadata:
@@ -72,8 +72,8 @@ with open_kicad(load_libs=True) as (kc, paths):
 
 ## Jason's Schematic Style Rules (Enforced by `SchematicBuilder`)
 
-1. **Paper:** US Letter landscape (`USLetter`) by default. Keep ≤35-part circuits on **one** sheet. For larger circuits (45–80 parts like Sundial), use clean `USLedger` landscape or a 2-sheet hierarchy—never cram 60 parts into 180 global labels on a tiny sheet.
-2. **Standard symbols & real part numbers:** Always use KiCad 11 standard libraries (`Device:R_Small_US`, `Device:C_Small`, `Device:L_Small`, `Device:LED_Small`, `power:GND`, `power:+3V3`, `power:PWR_FLAG`, real IC/connector symbols). Put the real MPN in `Value` when the spec specifies one—never generic descriptions like `"3.3V regulator"`.
+1. **Paper:** US Letter landscape (`USLetter`) by default. Keep ≤35-part circuits on **one** sheet. For larger circuits (45–80 parts like Sundial), use a clean multi-sheet hierarchy via `s.add_subsheet(...)` (with separate `SchematicBuilder` instances per child sheet) or `USLedger` landscape—never cram 60 parts into 180 global labels on a tiny sheet.
+2. **Standard symbols & real part numbers:** Always use KiCad 11 standard libraries (`Device:R_Small_US`, `Device:C_Small`, `Device:L_Small`, `Device:LED_Small`, `power:GND`, `power:+3V3`, `power:PWR_FLAG`, real IC/connector symbols). Put the real MPN in `Value` when the spec specifies one—never generic descriptions like `"3.3V regulator"`. Pass `description=...` / `datasheet=...` directly to `s.place(...)` (or via `fields={"Description": ...}`) so KiCad updates the built-in fields cleanly.
 3. **In-block wires, not label spaghetti:** Connect components inside a functional block with drawn wires (`s.connect`, `s.wire`, `s.bypass_cap`, `s.series_chain`). Use `s.label(..., kind="local")` only between blocks.
 4. **Power & ground orientation:** Positive supply symbols point UP, `GND` points DOWN on a straight vertical wire (`s.ground_drop`). Bypass caps are vertical, ground-down, hanging off the IC supply wire beside the IC (`s.bypass_cap`). `PWR_FLAG` goes on its own short side wire (`s.pwr_flag`).
 5. **Left-to-right RF signal flow:** Input on left, output on right; series parts horizontal at ~17.78 mm spacing (`s.series_chain`), shunt parts vertical below (`s.shunt_to_gnd`).
@@ -82,6 +82,7 @@ with open_kicad(load_libs=True) as (kc, paths):
 ## Verification Gate (Phase 2 Exit Criteria)
 
 Before moving to PCB layout:
-1. `s.run_erc()` returns **0 violations** (add `s.no_connect(...)` on intentional NC pins and `s.pwr_flag(...)` on passive power inputs).
-2. `s.export_renders("renders/")` and inspect **one** full-sheet PNG with `vision_analyze` to confirm no text/wire/border collisions (only take a zoomed crop if an overlap is actually seen—do not waste turns spamming crops).
-3. Move immediately to `kicad-layout` (`sync-pcb` → place → route) once ERC=0 and the render is legible.
+1. **Save in place:** Write or promote the passing `.kicad_sch` directly into the project directory—never leave a passing rebuild sitting in `/opt/data/cache/scratch/` or a temp subdir!
+2. `s.run_erc()` returns **0 violations** (add `s.no_connect(...)` on intentional NC pins and `s.pwr_flag(...)` on passive power inputs).
+3. `s.export_renders("renders/")` and inspect **at most 1–2** PNGs with `vision_analyze` (one full-sheet check; only zoom in if a real collision is visible—never burn 10+ turns on vision crops).
+4. Move immediately to `kicad-layout` (`sync-pcb` → place → route) once ERC=0 and the render is legible.
