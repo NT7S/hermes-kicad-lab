@@ -39,8 +39,9 @@ The clipped `NT7S` is the drawing-sheet title-block company text, plotted left o
 
 ```
 README.md
-skills/kicad-layout/       PCB layout skill
-skills/kicad-schematic/    v5 skill, placement helper, references, worked examples
+kicad11_kit/               Native KiCad 11 IPC API (kipy) harness adapter, CLI & stdio MCP server (Exp 8)
+skills/kicad-layout/       PCB layout skill (v2.0: native kipy + fastroute)
+skills/kicad-schematic/    Schematic skill (v2.0: native kipy + SchematicBuilder)
 checks/                    finish check, expanded check, consistency and silkscreen checks, scorer v3
 helpers/                   symbol lookup helper, silkscreen helper, and the earlier KiCad helper library
 experiments/baseline/      baseline series script and scores
@@ -49,6 +50,7 @@ experiments/exp4/          Exp 4 drivers and layout metrics
 experiments/exp5/          Exp 5 drivers
 experiments/exp6/          Exp 6 drivers and the PocketBias check helper
 experiments/exp7/          Exp 7 README, drivers, and PocketBias check helper
+experiments/exp8/          Exp 8 kipy + kicad11 MCP bench drivers, series script, and MCP config helper
 experiments/sundial/       Sundial spec, prompt, E7-SD1 driver, and check helper
 experiments/loop/          design note for a go-back-and-fix loop
 experiments/grading/       grading sheet and Exp 4, Exp 5, Exp 6, and Exp 7 (including Sundial) records
