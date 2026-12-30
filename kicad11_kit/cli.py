@@ -166,13 +166,19 @@ def main(argv: list[str] | None = None) -> int:
     p_ch.add_argument("project_dir")
     p_ch.add_argument("--chamfer-mm", type=float, default=0.35)
 
-    p_rt = sub.add_parser("route", help="Run fastroute + 45-degree chamfer + zone refill + parity DRC")
+    p_st = sub.add_parser("stitch-gnd", help="Place clearance-checked GND stitching vias across board and refill zones")
+    p_st.add_argument("project_dir")
+    p_st.add_argument("--pitch-mm", type=float, default=5.0)
+    p_st.add_argument("--net", default="GND")
+
+    p_rt = sub.add_parser("route", help="Run fastroute + 45-degree chamfer + GND stitch + zone refill + parity DRC")
     p_rt.add_argument("project_dir")
     p_rt.add_argument("--clear", action="store_true")
     p_rt.add_argument("--dsn-move", action="append", default=[])
     p_rt.add_argument("--add-via", action="append", default=[])
     p_rt.add_argument("--max-time", type=float, default=None)
     p_rt.add_argument("--no-chamfer", action="store_true")
+    p_rt.add_argument("--no-stitch", action="store_true")
 
     p_vf = sub.add_parser("verify", help="Run ERC + DRC + parity + expanded checks (prioritized)")
     p_vf.add_argument("project_dir")
@@ -231,6 +237,16 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, indent=2))
         return 0
 
+    if args.cmd == "stitch-gnd":
+        if not pcb:
+            raise SystemExit(f"No .kicad_pcb in {pdir}")
+        with open_kicad(load_libs=False) as (kc, paths):
+            bb = BoardBuilder(kc, paths, pcb, create=False)
+            res = bb.stitch_ground_vias(net=args.net, pitch_mm=args.pitch_mm, refill=True)
+            bb.save()
+            print(json.dumps(res, indent=2))
+        return 0
+
     if args.cmd == "route":
         if not pcb:
             raise SystemExit(f"No .kicad_pcb in {pdir}")
@@ -244,12 +260,16 @@ def main(argv: list[str] | None = None) -> int:
                 promote_in_place=True,
             )
             chamfer_res = None
+            stitch_res = None
             if rt.get("ok") and not args.no_chamfer:
                 chamfer_res = bb.chamfer_90_corners()
+            if rt.get("ok") and not args.no_stitch:
+                stitch_res = bb.stitch_ground_vias(refill=False)
+            if rt.get("ok"):
                 bb.board.refill_zones()
                 bb.save()
             drc_res = bb.run_drc(refill_zones=True)
-            print(json.dumps({"route": rt, "chamfer": chamfer_res, "drc": drc_res}, indent=2))
+            print(json.dumps({"route": rt, "chamfer": chamfer_res, "stitch_gnd": stitch_res, "drc": drc_res}, indent=2))
         return 0
 
     if args.cmd == "verify":

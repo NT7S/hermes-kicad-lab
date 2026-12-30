@@ -91,7 +91,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "kicad_route_board",
-        "description": "Route PCB with fastroute, deterministically chamfer any 90-degree corners to 45 degrees via kipy, refill zones, and run schematic-parity DRC.",
+        "description": "Route PCB with fastroute, deterministically chamfer any 90-degree corners to 45 degrees via kipy, place clearance-checked GND stitching vias, refill zones, and run schematic-parity DRC.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -99,6 +99,7 @@ TOOLS: list[dict[str, Any]] = [
                 "clear": {"type": "boolean", "default": False},
                 "dsn_moves": {"type": "array", "items": {"type": "string"}},
                 "add_vias": {"type": "array", "items": {"type": "string"}},
+                "no_stitch": {"type": "boolean", "default": False},
             },
             "required": ["project_dir"],
         },
@@ -156,11 +157,14 @@ def _call_tool(name: str, args: dict[str, Any]) -> Any:
                 promote_in_place=True,
             )
             ch = None
+            st = None
             if rt.get("ok"):
                 ch = bb.chamfer_90_corners()
+                if not bool(args.get("no_stitch", False)):
+                    st = bb.stitch_ground_vias(refill=False)
                 bb.board.refill_zones()
                 bb.save()
-            return {"route": rt, "chamfer": ch, "drc": bb.run_drc(refill_zones=True)}
+            return {"route": rt, "chamfer": ch, "stitch_gnd": st, "drc": bb.run_drc(refill_zones=True)}
     if name == "kicad_verify_project":
         return cmd_verify(args["project_dir"], spec_path=args.get("spec_path"))
     raise ValueError(f"Unknown tool: {name}")

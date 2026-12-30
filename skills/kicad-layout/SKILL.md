@@ -1,7 +1,7 @@
 ---
 name: kicad-layout
 description: Place, forward-annotate, route, and verify KiCad 11 PCBs using native kipy (kicad11_kit) and fastroute.
-version: 2.1.0
+version: 2.2.0
 author: Hermes
 license: MIT
 metadata:
@@ -60,6 +60,8 @@ with open_kicad(load_libs=True) as (kc, paths):
     # 4. Mounting-hole / RF keepouts & GND pour
     b.add_keepout_circle(-27.0, -20.0, 8.0)
     # Use b.add_keepout_rect(x0, y0, x1, y1) for rectangular keepouts (supercaps, antennas)
+    # On dense 2-layer boards, prefer solid B.Cu GND pour (avoids F.Cu peninsula islands);
+    # add_copper_pour defaults to island_mode="always" so floating dead copper slivers are removed.
     b.add_copper_pour(net="GND", layers=("B.Cu",), clearance_mm=0.25, edge_inset_mm=0.5)
 
     # 5. Board branding (F.SilkS) + sequential copper revision (F.Cu)
@@ -77,7 +79,7 @@ with open_kicad(load_libs=True) as (kc, paths):
 
 If the spec requires a straight controlled-impedance RF path (e.g. `1.5 mm` or `0.5 mm` 50 Ω trace), either assign those nets to `RF_50OHM` in `configure_project_rules()` OR pre-route them with `b.add_track(..., locked=True)` + `b.stitch_gnd_along(...)` before running `route` without `--clear`.
 
-Run routing + deterministic 45° corner chamfering + zone refill + schematic-parity DRC in one call:
+Run routing + deterministic 45° corner chamfering + clearance-checked GND island stitching + zone refill + schematic-parity DRC in one call:
 
 ```bash
 PY=/opt/data/venvs/kicad11/bin/python
@@ -87,7 +89,7 @@ $PY -m kicad11_kit.cli route . --clear
 - For edge-mount SMA connectors whose pad center sits on `Edge.Cuts`, pass `--dsn-move J1,-1.0,0` (temporary routing-only shift; never moves the real footprint).
 - For single-layer edge GND pads that report `starved_thermal`, pass `--add-via GND,X,Y`.
 - **Keep `fastroute` tracks.** Never discard `fastroute` output to hand-code perimeter loops around the board edge.
-- Never waste turns hand-fixing 90° corners: `kicad11_kit.cli chamfer .` fixes them deterministically via `kipy`.
+- **Never waste turns writing manual 90°-corner or GND-island stitching scripts:** `kicad11_kit.cli route` runs `chamfer_90_corners()` AND `stitch_ground_vias()` deterministically via `kipy` (also callable standalone via `kicad11_kit.cli chamfer .` and `kicad11_kit.cli stitch-gnd .` or `b.stitch_ground_vias()`).
 
 ### Phase 5 — Silkscreen Polish, Final Verification & Renders
 

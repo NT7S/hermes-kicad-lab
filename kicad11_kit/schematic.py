@@ -170,6 +170,8 @@ class SchematicBuilder:
         self.symbol_meta: dict[str, dict[str, Any]] = {}
         self.pins_by_ref: dict[str, list[PinRef]] = {}
         self._body_boxes: dict[str, tuple[float, float, float, float]] = {}
+        self._blocks: list[tuple[str, tuple[float, float, float, float]]] = []
+        self._labels: list[tuple[str, float, float]] = []
         self._pwr_idx = 0
         self._flg_idx = 0
         self._pending_items: list[Any] = []
@@ -427,14 +429,29 @@ class SchematicBuilder:
         avail = [(p.number, p.name) for p in pins]
         raise KeyError(f"Pin {selector!r} not found on {ref}; available pins: {avail}")
 
-    def wire(self, a: PinRef | tuple[float, float], b: PinRef | tuple[float, float]) -> None:
-        """Add an electrical wire segment between two points."""
+    def wire(
+        self,
+        a: PinRef | tuple[float, float],
+        b: PinRef | tuple[float, float],
+        *,
+        allow_diagonal: bool = False,
+        mode: str = "auto",
+    ) -> None:
+        """Add an electrical wire between two points.
+
+        Non-collinear endpoints automatically route as a 2-segment orthogonal
+        Manhattan L-elbow (avoiding symbol bodies in `auto` mode) unless
+        `allow_diagonal=True` is passed explicitly.
+        """
         from kipy.proto.schematic.schematic_types_pb2 import SchematicLineType
         from kipy.schematic_types import SchematicLine
 
         ax, ay = _as_xy(a)
         bx, by = _as_xy(b)
         if math.hypot(bx - ax, by - ay) < 1e-4:
+            return
+        if not allow_diagonal and abs(bx - ax) > 1e-3 and abs(by - ay) > 1e-3:
+            self.route(a, b, mode=mode)
             return
         line = SchematicLine()
         line.type = SchematicLineType.SLT_WIRE
@@ -548,6 +565,7 @@ class SchematicBuilder:
             # KiCad 11.0.0-rc1 rejects setting angle even to 0.0 on some label types.
             lbl.text.attributes.angle = float(angle)
         self._pending_items.append(lbl)
+        self._labels.append((text, x, y))
         return (x, y)
 
     def add_subsheet(
@@ -816,7 +834,63 @@ class SchematicBuilder:
         txt.text.attributes.horizontal_alignment = HorizontalAlignment.HA_LEFT
         txt.text.attributes.vertical_alignment = VerticalAlignment.VA_TOP
         self._pending_items.append(txt)
+        self._blocks.append((title, (x0, y0, x1, y1)))
         return (x0, y0, x1, y1)
+
+    def check_layout(self) -> dict[str, Any]:
+        """Fast in-script schematic geometry check (< 5 ms) catching crowding before rendering.
+
+        Checks:
+          1. Non-power symbol body overlaps (> 0.5 mm intersection)
+          2. Non-power symbols colliding with a section `block()` top-left title band
+          3. Net labels placed inside another non-power symbol's interior
+        """
+        findings: list[str] = []
+        refs = [r for r in self._body_boxes if not r.startswith("#")]
+
+        def _vis_box(r: str) -> tuple[float, float, float, float]:
+            x0, y0, x1, y1 = self._body_boxes[r]
+            if x1 - x0 < 3.0:
+                cx = 0.5 * (x0 + x1)
+                x0, x1 = cx - 1.5, cx + 1.5
+            if y1 - y0 < 3.0:
+                cy = 0.5 * (y0 + y1)
+                y0, y1 = cy - 1.5, cy + 1.5
+            return (x0, y0, x1, y1)
+
+        vis_boxes = {r: _vis_box(r) for r in refs}
+
+        for i in range(len(refs)):
+            r1 = refs[i]
+            a0, a1, a2, a3 = vis_boxes[r1]
+            for j in range(i + 1, len(refs)):
+                r2 = refs[j]
+                b0, b1, b2, b3 = vis_boxes[r2]
+                if min(a2, b2) - max(a0, b0) > 0.5 and min(a3, b3) - max(a1, b1) > 0.5:
+                    findings.append(f"symbol overlap: {r1} overlaps {r2}")
+
+        for title, (bx0, by0, bx1, _by1) in self._blocks:
+            # Title sits at (bx0 + 2.54, by0 + 3.81) with 2.0 mm bold font (~1.9 mm/char)
+            tx0 = bx0 + 2.0
+            ty0 = by0 + 1.5
+            tx1 = min(bx1, tx0 + max(12.0, len(title) * 1.9 + 2.0))
+            ty1 = by0 + 8.5
+            for r in refs:
+                a0, a1, a2, a3 = vis_boxes[r]
+                # Include ~2.0 mm headroom above symbol body for Reference text
+                if min(a2, tx1) - max(a0, tx0) > 0.5 and min(a3, ty1) - max(a1 - 2.0, ty0) > 0.5:
+                    findings.append(
+                        f"block header collision: symbol {r} overlaps block title {title!r} "
+                        f"(move {r} down by >= {ty1 - (a1 - 2.0) + 2.54:.1f} mm or raise block top)"
+                    )
+
+        for ltxt, lx, ly in self._labels:
+            for r in refs:
+                a0, a1, a2, a3 = vis_boxes[r]
+                if (a0 + 0.5) < lx < (a2 - 0.5) and (a1 + 0.5) < ly < (a3 - 0.5):
+                    findings.append(f"label overlap: label {ltxt!r} at ({lx:.2f}, {ly:.2f}) sits inside symbol {r}")
+
+        return {"ok": len(findings) == 0, "finding_count": len(findings), "findings": findings}
 
     # ------------------------------------------------------------------ Verification & Export
     def save(self) -> Path:

@@ -463,11 +463,12 @@ class BoardBuilder:
         min_thickness_mm: float = 0.25,
         thermal: bool = True,
         priority: int = 0,
+        island_mode: str = "always",
     ) -> list[Any]:
         """Add copper pour Zone(s) for `net` across the board and refill zones."""
         from kipy.board_types import Zone
         from kipy.geometry import PolygonWithHoles, PolyLine, PolyLineNode
-        from kipy.proto.board.board_types_pb2 import ZoneConnectionStyle, ZoneType
+        from kipy.proto.board.board_types_pb2 import IslandRemovalMode, ZoneConnectionStyle, ZoneType
         from kipy.util.units import from_mm
 
         nets = {n.name: n for n in self.board.get_nets()}
@@ -481,6 +482,13 @@ class BoardBuilder:
         ix0, iy0 = x0 + edge_inset_mm, y0 + edge_inset_mm
         ix1, iy1 = x1 - edge_inset_mm, y1 - edge_inset_mm
 
+        irm_map = {
+            "always": IslandRemovalMode.IRM_ALWAYS,
+            "area": IslandRemovalMode.IRM_AREA,
+            "never": IslandRemovalMode.IRM_NEVER,
+        }
+        irm = irm_map.get(island_mode, IslandRemovalMode.IRM_ALWAYS)
+
         zones = []
         for ly in layers:
             z = Zone()
@@ -490,6 +498,7 @@ class BoardBuilder:
             z.clearance = from_mm(clearance_mm)
             z.min_thickness = from_mm(min_thickness_mm)
             z.priority = priority
+            z.island_mode = irm
             z.connection.zone_connection = (
                 ZoneConnectionStyle.ZCS_THERMAL if thermal else ZoneConnectionStyle.ZCS_SOLID
             )
@@ -599,6 +608,321 @@ class BoardBuilder:
         if vias:
             self.board.create_items(vias)
         return len(vias)
+
+    def _detect_board_bounds(self) -> tuple[float, float, float, float] | None:
+        """Infer board bounding rectangle from self._board_bounds or Edge.Cuts shapes."""
+        if self._board_bounds is not None:
+            return self._board_bounds
+        from kipy.util.units import to_mm
+
+        edge_layer = _layer_enum("Edge.Cuts")
+        xs: list[float] = []
+        ys: list[float] = []
+        for sh in self.board.get_shapes():
+            if int(sh.layer) != int(edge_layer):
+                continue
+            bb = self.board.get_item_bounding_box(sh)
+            x0, y0 = to_mm(bb.pos.x), to_mm(bb.pos.y)
+            xs.extend([x0, x0 + to_mm(bb.size.x)])
+            ys.extend([y0, y0 + to_mm(bb.size.y)])
+        if not xs:
+            return None
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    def stitch_ground_vias(
+        self,
+        *,
+        net: str = "GND",
+        pitch_mm: float = 5.0,
+        margin_mm: float = 1.6,
+        diameter_mm: float = 0.6,
+        drill_mm: float = 0.3,
+        clearance_mm: float = 0.30,
+        near_pad_offset_mm: float = 0.40,
+        fix_unconnected: bool = True,
+        remove_dead_islands: bool = True,
+        refill: bool = True,
+    ) -> dict[str, Any]:
+        """Deterministically place clearance-checked GND stitching vias across the board.
+
+        Eliminates disconnected GND tracks and pour islands automatically after routing:
+          Pass A: places one stitching via near each GND pad (8 angles, 2 radii) where clearance permits.
+          Pass B: fills a uniform interior grid at `pitch_mm` avoiding all pads, other-net
+                  tracks, existing vias, mounting holes, and keepout rule areas.
+          Pass C: runs DRC (up to 2 passes) to locate any remaining unconnected `[net]` tracks
+                  or pour islands, stitches near the ratsnest point and nearest `[net]` pads,
+                  and enables `IRM_ALWAYS` on `[net]` copper zones.
+        """
+        import tempfile
+        from kipy.board_types import Via
+        from kipy.proto.board.board_types_pb2 import IslandRemovalMode, ZoneType
+        from kipy.util.units import from_mm, to_mm
+
+        nets = {n.name: n for n in self.board.get_nets()}
+        if net not in nets:
+            return {"placed": 0, "near_pad": 0, "grid": 0, "targeted": 0, "net": net, "reason": f"net {net!r} not found"}
+        bounds = self._detect_board_bounds()
+        if bounds is None:
+            return {"placed": 0, "near_pad": 0, "grid": 0, "targeted": 0, "net": net, "reason": "board outline not found"}
+
+        bx0, by0, bx1, by1 = bounds
+        via_r = diameter_mm / 2.0
+
+        # 1. Pad bounding-box obstacles (all pads — never via-in-pad) + GND pad centers
+        # Store raw (x0, y0, x1, y1, is_same_net) so tight checks can use exact via_r + clr
+        pad_raw: list[tuple[float, float, float, float, bool]] = []
+        gnd_pads: list[tuple[float, float, float]] = []
+        for fp in self.board.get_footprints():
+            for pd in fp.definition.pads:
+                px, py = to_mm(pd.position.x), to_mm(pd.position.y)
+                try:
+                    pbb = self.board.get_item_bounding_box(pd)
+                    x0, y0 = to_mm(pbb.pos.x), to_mm(pbb.pos.y)
+                    w, h = to_mm(pbb.size.x), to_mm(pbb.size.y)
+                    x1, y1 = x0 + w, y0 + h
+                    pr = max(w, h) / 2.0
+                except Exception:
+                    pr = 1.0
+                    x0, y0, x1, y1 = px - pr, py - pr, px + pr, py + pr
+                pnet = pd.net.name if pd.net else ""
+                same = pnet == net
+                pad_raw.append((x0, y0, x1, y1, same))
+                if same:
+                    gnd_pads.append((px, py, pr))
+
+        # 2. Other-net track segment obstacles (same-net tracks are legal to stitch directly onto)
+        track_raw: list[tuple[float, float, float, float, float]] = []
+        for tr in self.board.get_tracks():
+            tnet = tr.net.name if tr.net else ""
+            if tnet == net:
+                continue
+            ax, ay = to_mm(tr.start.x), to_mm(tr.start.y)
+            bx, by = to_mm(tr.end.x), to_mm(tr.end.y)
+            tw = to_mm(tr.width)
+            track_raw.append((ax, ay, bx, by, tw / 2.0))
+
+        # 3. Existing via obstacles: (x, y, radius, is_same_net)
+        via_pts: list[tuple[float, float, float, bool]] = []
+        for v in self.board.get_vias():
+            vx, vy = to_mm(v.position.x), to_mm(v.position.y)
+            vd = to_mm(v.diameter) if hasattr(v, "diameter") else diameter_mm
+            vnet = v.net.name if v.net else ""
+            via_pts.append((vx, vy, vd / 2.0, vnet == net))
+
+        # 4. Keepout rule areas & target copper zones
+        keepout_raw: list[tuple[float, float, float, float]] = []
+        net_zones: list[Any] = []
+        for z in self.board.get_zones():
+            if z.type == ZoneType.ZT_COPPER:
+                znet = z.net.name if z.net else ""
+                if znet == net:
+                    net_zones.append(z)
+                continue
+            if z.type != ZoneType.ZT_RULE_AREA:
+                continue
+            ras = z._proto.rule_area_settings
+            if not (ras.keepout_vias or ras.keepout_copper):
+                continue
+            try:
+                zbb = self.board.get_item_bounding_box(z)
+                zx0, zy0 = to_mm(zbb.pos.x), to_mm(zbb.pos.y)
+                zx1, zy1 = zx0 + to_mm(zbb.size.x), zy0 + to_mm(zbb.size.y)
+                keepout_raw.append((zx0, zy0, zx1, zy1))
+            except Exception:
+                continue
+
+        def pt_seg_dist2(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy
+            if l2 < 1e-9:
+                return (px - ax) ** 2 + (py - ay) ** 2
+            t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+            qx, qy = ax + t * dx, ay + t * dy
+            return (px - qx) ** 2 + (py - qy) ** 2
+
+        def is_clear(
+            x: float,
+            y: float,
+            min_via_spacing: float,
+            *,
+            vr: float = via_r,
+            clr: float = clearance_mm,
+            edge_margin: float = margin_mm,
+        ) -> bool:
+            if x < bx0 + edge_margin or x > bx1 - edge_margin or y < by0 + edge_margin or y > by1 - edge_margin:
+                return False
+            ko_pad = vr + clr
+            for x0, y0, x1, y1 in keepout_raw:
+                if (x0 - ko_pad) <= x <= (x1 + ko_pad) and (y0 - ko_pad) <= y <= (y1 + ko_pad):
+                    return False
+            for x0, y0, x1, y1, same in pad_raw:
+                # Never place via-in-pad; allow slightly tighter clearance to same-net pad edge
+                p_pad = vr + (min(clr, 0.20) if same else clr)
+                if (x0 - p_pad) <= x <= (x1 + p_pad) and (y0 - p_pad) <= y <= (y1 + p_pad):
+                    return False
+            for vx, vy, r0, same in via_pts:
+                req = (r0 + vr + (min(clr, 0.20) if same else clr))
+                rr = max(req, min_via_spacing if same else req)
+                if (x - vx) ** 2 + (y - vy) ** 2 < rr * rr:
+                    return False
+            for ax, ay, bx, by, half_w in track_raw:
+                r = half_w + vr + clr
+                if pt_seg_dist2(x, y, ax, ay, bx, by) < r * r:
+                    return False
+            return True
+
+        new_vias: list[Any] = []
+        n_pad = 0
+        n_grid = 0
+        n_targeted = 0
+
+        def place_via(x: float, y: float, d_mm: float = diameter_mm, dr_mm: float = drill_mm) -> None:
+            v = Via()
+            v.net = nets[net]
+            v.position = _v(round(x, 3), round(y, 3))
+            v.diameter = from_mm(d_mm)
+            v.drill_diameter = from_mm(dr_mm)
+            new_vias.append(v)
+            via_pts.append((x, y, d_mm / 2.0, True))
+
+        # Pass A: Near-GND-pad stitching (1 close via per GND pad; 8 angles x 2 radii)
+        ang8 = [(math.cos(k * math.pi / 4.0), math.sin(k * math.pi / 4.0)) for k in range(8)]
+        for px, py, pr in gnd_pads:
+            placed = False
+            for extra in (0.0, 0.45):
+                step = pr + via_r + near_pad_offset_mm + extra
+                for ux, uy in ang8:
+                    cx, cy = px + ux * step, py + uy * step
+                    if is_clear(cx, cy, min_via_spacing=1.4):
+                        place_via(cx, cy)
+                        n_pad += 1
+                        placed = True
+                        break
+                if placed:
+                    break
+
+        # Pass B: Uniform interior stitching grid
+        y = by0 + margin_mm + pitch_mm * 0.5
+        while y <= by1 - margin_mm:
+            x = bx0 + margin_mm + pitch_mm * 0.5
+            while x <= bx1 - margin_mm:
+                if is_clear(x, y, min_via_spacing=pitch_mm * 0.7):
+                    place_via(x, y)
+                    n_grid += 1
+                x += pitch_mm
+            y += pitch_mm
+
+        if new_vias:
+            self.board.create_items(new_vias)
+            new_vias.clear()
+
+        # Enable dead-island removal on target net copper zones so floating micro-slivers vanish
+        zones_updated = 0
+        if remove_dead_islands and net_zones:
+            to_update = []
+            for z in net_zones:
+                if z.island_mode != IslandRemovalMode.IRM_ALWAYS:
+                    z.island_mode = IslandRemovalMode.IRM_ALWAYS
+                    to_update.append(z)
+            if to_update:
+                self.board.update_items(to_update)
+                zones_updated = len(to_update)
+
+        # Pass C: DRC-guided targeted stitching (up to 2 rounds) for remaining `[net]` islands/tracks
+        if fix_unconnected and self.pcb_path.is_file():
+            spiral_offsets = [(0.0, 0.0)]
+            for rad in (0.30, 0.60, 0.90, 1.25):
+                for k in range(12):
+                    ang = k * (math.pi / 6.0)
+                    spiral_offsets.append((rad * math.cos(ang), rad * math.sin(ang)))
+            tag = f"[{net}]"
+            for _round in range(2):
+                self.board.refill_zones()
+                self.save()
+                placed_this_round = 0
+                with tempfile.TemporaryDirectory() as td:
+                    drc_tmp = Path(td) / "drc_stitch.json"
+                    subprocess.run(
+                        [
+                            str(self.paths.kicad_cli),
+                            "pcb",
+                            "drc",
+                            "--format",
+                            "json",
+                            "--severity-all",
+                            "--refill-zones",
+                            "-o",
+                            str(drc_tmp),
+                            str(self.pcb_path),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    if not drc_tmp.is_file():
+                        break
+                    drc_data = json.loads(drc_tmp.read_text(encoding="utf-8"))
+                    unconn = [
+                        u for u in drc_data.get("unconnected_items", [])
+                        if any(tag in (it.get("description") or "") for it in u.get("items", []))
+                    ]
+                    if not unconn:
+                        break
+                    for u in unconn:
+                        cand_pts: list[tuple[float, float]] = []
+                        up = u.get("pos")
+                        if up and "x" in up and "y" in up:
+                            cand_pts.append((float(up["x"]), float(up["y"])))
+                        for it in u.get("items", []):
+                            ip = it.get("pos")
+                            desc = it.get("description") or ""
+                            if ip and "x" in ip and "y" in ip and not desc.startswith("Zone "):
+                                pt = (float(ip["x"]), float(ip["y"]))
+                                if pt not in cand_pts:
+                                    cand_pts.append(pt)
+                        # Also include up to 2 nearest GND pads to u["pos"] (stranded SMD pads inside an F.Cu island)
+                        if cand_pts and gnd_pads:
+                            ax0, ay0 = cand_pts[0]
+                            near_gnd = sorted(gnd_pads, key=lambda gp: (gp[0] - ax0) ** 2 + (gp[1] - ay0) ** 2)[:2]
+                            for gx, gy, _ in near_gnd:
+                                if (gx - ax0) ** 2 + (gy - ay0) ** 2 <= 9.0:
+                                    cand_pts.append((gx, gy))
+                        placed_here = False
+                        for ux, uy in cand_pts:
+                            for ox, oy in spiral_offsets:
+                                cx, cy = ux + ox, uy + oy
+                                if is_clear(
+                                    cx,
+                                    cy,
+                                    min_via_spacing=0.95,
+                                    vr=via_r,
+                                    clr=0.22,
+                                    edge_margin=0.95,
+                                ):
+                                    place_via(cx, cy)
+                                    n_targeted += 1
+                                    placed_this_round += 1
+                                    placed_here = True
+                                    break
+                            if placed_here:
+                                break
+                if new_vias:
+                    self.board.create_items(new_vias)
+                    new_vias.clear()
+                if placed_this_round == 0:
+                    break
+
+        if refill or n_targeted > 0 or zones_updated > 0:
+            self.board.refill_zones()
+
+        return {
+            "placed": n_pad + n_grid + n_targeted,
+            "near_pad": n_pad,
+            "grid": n_grid,
+            "targeted": n_targeted,
+            "zones_island_removal": zones_updated,
+            "net": net,
+        }
 
     def add_text(
         self,

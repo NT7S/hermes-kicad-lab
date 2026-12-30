@@ -1,7 +1,7 @@
 ---
 name: kicad-schematic
 description: Create or review KiCad 11 schematics using the native KiCad 11 IPC Python API (kipy) via kicad11_kit.
-version: 2.1.0
+version: 2.2.0
 author: Hermes
 license: MIT
 metadata:
@@ -66,6 +66,10 @@ with open_kicad(load_libs=True) as (kc, paths):
     # Auto-sized functional block rectangle + cleanly inset bold title
     s.block("POWER SUPPLY", refs=["U1", "C1", "C2"])
 
+    # Fast 5 ms layout check (catches symbol/header/label overlaps before rendering!)
+    lay = s.check_layout()
+    assert lay["ok"], lay["findings"]
+
     erc = s.run_erc()
     assert erc["violation_count"] == 0, erc["violations"]
 ```
@@ -74,7 +78,7 @@ with open_kicad(load_libs=True) as (kc, paths):
 
 1. **Paper:** US Letter landscape (`USLetter`) by default. Keep ≤35-part circuits on **one** sheet. For larger circuits (45–80 parts like Sundial), use a clean multi-sheet hierarchy via `s.add_subsheet(...)` (with separate `SchematicBuilder` instances per child sheet) or `USLedger` landscape—never cram 60 parts into 180 global labels on a tiny sheet.
 2. **Standard symbols & real part numbers:** Always use KiCad 11 standard libraries (`Device:R_Small_US`, `Device:C_Small`, `Device:L_Small`, `Device:LED_Small`, `power:GND`, `power:+3V3`, `power:PWR_FLAG`, real IC/connector symbols). Put the real MPN in `Value` when the spec specifies one—never generic descriptions like `"3.3V regulator"`. Pass `description=...` / `datasheet=...` directly to `s.place(...)` (or via `fields={"Description": ...}`) so KiCad updates the built-in fields cleanly.
-3. **In-block wires, not label spaghetti:** Connect components inside a functional block with drawn wires (`s.connect`, `s.wire`, `s.bypass_cap`, `s.series_chain`). Use `s.label(..., kind="local")` only between blocks.
+3. **In-block orthogonal wires, not label spaghetti:** Connect components inside a functional block with drawn wires (`s.connect`, `s.wire`, `s.bypass_cap`, `s.series_chain` — `s.wire()` automatically routes orthogonal L-elbows so diagonal wires never occur). Use `s.label(..., kind="local")` only between blocks.
 4. **Power & ground orientation:** Positive supply symbols point UP, `GND` points DOWN on a straight vertical wire (`s.ground_drop`). Bypass caps are vertical, ground-down, hanging off the IC supply wire beside the IC (`s.bypass_cap`). `PWR_FLAG` goes on its own short side wire (`s.pwr_flag`).
 5. **Left-to-right RF signal flow:** Input on left, output on right; series parts horizontal at ~17.78 mm spacing (`s.series_chain`), shunt parts vertical below (`s.shunt_to_gnd`).
 6. **Horizontal text & clean blocks:** `SchematicBuilder` keeps all Reference/Value text horizontal and aligns block titles inside the top-left border.
