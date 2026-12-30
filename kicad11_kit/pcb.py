@@ -712,11 +712,14 @@ class BoardBuilder:
         # 4. Keepout rule areas & target copper zones
         keepout_raw: list[tuple[float, float, float, float]] = []
         net_zones: list[Any] = []
+        pour_layers: set[int] = set()
         for z in self.board.get_zones():
             if z.type == ZoneType.ZT_COPPER:
                 znet = z.net.name if z.net else ""
                 if znet == net:
                     net_zones.append(z)
+                    for ly in z.layers:
+                        pour_layers.add(int(ly))
                 continue
             if z.type != ZoneType.ZT_RULE_AREA:
                 continue
@@ -730,6 +733,24 @@ class BoardBuilder:
                 keepout_raw.append((zx0, zy0, zx1, zy1))
             except Exception:
                 continue
+
+        # Through-hole stitching vias only make sense when `net` has copper pours on >=2 layers
+        # (e.g. F.Cu + B.Cu or multi-layer GND planes). On a B.Cu-only 2-layer pour, standalone
+        # stitching vias leave F.Cu unconnected and trigger `via_dangling` DRC violations.
+        if len(pour_layers) < 2:
+            return {
+                "placed": 0,
+                "near_pad": 0,
+                "grid": 0,
+                "targeted": 0,
+                "zones_island_removal": 0,
+                "skipped": True,
+                "net": net,
+                "reason": (
+                    f"net {net!r} has copper pours on only {len(pour_layers)} layer(s); "
+                    "stitching vias require >=2 pour layers to avoid via_dangling DRC violations"
+                ),
+            }
 
         def pt_seg_dist2(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
             dx, dy = bx - ax, by - ay
